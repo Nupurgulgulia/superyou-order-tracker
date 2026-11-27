@@ -1,0 +1,5 @@
+# Runtime dependencies for the Vercel API function only (api/index.py).
+# The API reads the prebuilt database, so pandas/openpyxl are not needed here.
+# For local development and tests use backend/requirements.txt.
+fastapi==0.115.6
+PyYAML==6.0.2

@@ -1,0 +1,23 @@
+@import "./styles/brand.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { font-family: var(--font-body); color: var(--ink); background: var(--surface-alt); }
+  body { margin: 0; min-height: 100vh; }
+  h1, h2, h3 { font-family: var(--font-heading); }
+  :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; border-radius: 6px; }
+  .num { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .card { @apply bg-surface rounded-card border border-line; }
+  .section-title { @apply font-heading font-extrabold uppercase tracking-wide text-sm text-ink; }
+  .btn { @apply inline-flex items-center gap-2 rounded-pill px-4 py-2 text-sm font-semibold border border-line bg-surface text-ink hover:bg-surface-alt; }
+  .btn-primary { @apply btn bg-brand-strong text-ink-inverse border-brand-strong hover:opacity-90 hover:bg-brand-strong; }
+  .field { @apply rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink; }
+  .th { @apply text-left text-xs font-semibold uppercase tracking-wide text-ink-muted px-3 py-2 border-b border-line whitespace-nowrap; }
+  .td { @apply px-3 py-2 border-b border-line text-sm align-top; }
+  .linkish { @apply underline decoration-brand-strong decoration-2 underline-offset-2 hover:text-brand-strong text-left; }
+}

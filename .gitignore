@@ -1,0 +1,14 @@
+# Confidential order data: never commit
+data/
+*.db
+*.sqlite
+*.xlsx
+# Exception: the SYNTHETIC demo database served by the Vercel deployment
+!deploy/synthetic_demo.db
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+frontend/dist/
+.vercel/
+*.tsbuildinfo

@@ -1,0 +1,11 @@
+# Risk rules: later phase (Task 2). Intentionally empty.
+#
+# Thresholds will be set from the first month of real data. Planned checks
+# (CLAUDE.md section 7), each producing "At risk: late" or "At risk: short":
+#   not_dispatched_days_before_appointment: [__]
+#   reserved_or_packed_below_ordered: true
+#   transit_days_above_route_usual: [__]
+#   appointment_moved_or_missed: true
+#   min_remaining_shelf_life_days: [__]   # per buyer
+#   validity_ending_within_days: [__]
+rules: []

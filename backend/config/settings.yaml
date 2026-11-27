@@ -1,0 +1,17 @@
+# App settings. See DECISIONS.md for why each default was chosen.
+
+# Which date puts a PO line into a week (Monday to Sunday, IST).
+# One of: po_date | appointment_date | grn_date
+# The Week screen can switch basis per view; this is the default.
+week_basis: po_date
+
+# Date the status engine treats as "today" (IST), YYYY-MM-DD.
+# "today" means the current IST date. The synthetic workbook carries its own
+# as-of date in the _SYNTHETIC sheet, which is used when this is "today".
+as_of: today
+
+# Used only when a PO has no expiry/validity date in the source.
+default_validity_days: 10
+
+# Path to the SQLite database (relative to backend/).
+database: ../data/tracker.db

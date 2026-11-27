@@ -1,0 +1,41 @@
+/* SuperYou brand system: the single source of truth for colour and type.
+ * Every value and its source is recorded in BRAND.md. No other file may
+ * hard-code a colour or font; use these variables or the Tailwind tokens
+ * in tailwind.config.js, which point here.
+ *
+ * Official brand kit not yet supplied. Replace these when it arrives:
+ *   primary [HEX], secondary [HEX], accent [HEX]
+ */
+:root {
+  /* Brand */
+  --brand-primary: #ef1400;         /* logo SVG background fill; superyou.in --primary-color */
+  --brand-primary-strong: #c41000;  /* derived: darker primary so text/buttons pass AA (6.1:1 on white) */
+  --brand-secondary: #151515;       /* superyou.in dark text and section colour rgb(21,21,21) */
+  --brand-accent: #c8782d;          /* superyou.in accent rgb(200,120,45); decorative only (3.4:1) */
+  --brand-tint: #fff1ef;            /* superyou.in light red tint rgb(255,241,239) */
+
+  /* Neutrals */
+  --ink: #151515;
+  --ink-muted: #5c5c5c;             /* derived: site grey #8a8a8a fails AA; this is 6.7:1 */
+  --ink-inverse: #ffffff;
+  --surface: #ffffff;
+  --surface-alt: #f2f2f2;           /* superyou.in rgb(242,242,242) */
+  --line: #e2e2e2;
+
+  /* Semantic status colours. Deliberately NOT red-orange, so "lost" is never
+   * confused with the brand primary. Each pair passes AA (text on its bg). */
+  --status-on-track: #1e6b3f;      --status-on-track-bg: #e4f3ea;   /* accepted / on track */
+  --status-at-risk: #8a5300;       --status-at-risk-bg: #fff2d9;    /* at risk / partly accepted */
+  --status-lost: #8b1e5b;          --status-lost-bg: #f8e6f0;       /* lost */
+  --status-pending: #1f4e99;       --status-pending-bg: #e6eefa;    /* pending */
+  --status-neutral: #4a4a4a;       --status-neutral-bg: #ececec;
+
+  --focus-ring: #1f4e99;
+
+  /* Type. superyou.in uses Helvetica Now (Monotype, commercial licence), so
+   * Google Fonts substitutes are used; see BRAND.md. */
+  --font-heading: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Inter", "Helvetica Neue", Arial, sans-serif;
+
+  --radius-card: 14px;
+}

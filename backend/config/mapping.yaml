@@ -1,0 +1,112 @@
+# Source column -> canonical field mapping.
+#
+# Every source column the app reads is named here and nowhere else in code.
+# When SuperYou's real Excel arrives, edit the sheet names and the left-hand
+# column names below; the canonical names on the right must not change.
+#
+# The current values describe the SYNTHETIC workbook made by
+# scripts/generate_synthetic.py. They are NOT guesses of the real columns.
+#
+# required: canonical fields that must be present for the sheet to load.
+# Any source column not listed under `columns` is reported as "unmapped"
+# in the Data Quality report (never silently ignored).
+
+synthetic_marker_sheet: "_SYNTHETIC"
+
+tables:
+  purchase_order:
+    sheet: "PO Header"
+    required: [po_id, buyer, channel, po_date]
+    columns:
+      "PO Number": po_id
+      "Buyer": buyer
+      "Channel": channel
+      "Buyer Warehouse": buyer_warehouse
+      "Source Warehouse": source_warehouse
+      "PO Date": po_date
+      "Requested Delivery Date": requested_delivery_date
+      "PO Expiry Date": validity_date
+      "PO Total Value": total_value
+      "PO Status": po_status
+      "Cancelled On": cancelled_date
+
+  po_line:
+    sheet: "PO Lines"
+    required: [po_id, sku, qty_ordered, unit_price]
+    columns:
+      "PO Number": po_id
+      "SKU": sku
+      "SKU Description": sku_name
+      "Ordered Qty": qty_ordered
+      "Unit Price": unit_price
+      "Line Value": value_ordered
+
+  fulfilment:
+    sheet: "Fulfilment"
+    required: [po_id, sku]
+    columns:
+      "PO Number": po_id
+      "SKU": sku
+      "Source Warehouse": source_warehouse
+      "Reserved Qty": qty_reserved
+      "Reserved On": reserved_date
+      "Packed Qty": qty_packed
+      "Packed On": packed_date
+      "Batch": batch
+      "Batch Expiry": expiry
+      "Dispatched Qty": qty_dispatched
+      "Dispatch Date": dispatch_date
+
+  shipment:
+    sheet: "Shipments"
+    required: [shipment_id, po_id]
+    columns:
+      "Shipment ID": shipment_id
+      "PO Number": po_id
+      "Transporter": transporter
+      "Dispatched At": dispatch_ts
+      "ETA": eta
+      "Delivered At": delivered_ts
+
+  appointment:
+    sheet: "Appointments"
+    required: [po_id, appointment_date]
+    columns:
+      "PO Number": po_id
+      "Appointment Date": appointment_date
+      "Slot": slot
+      "Booked On": booked_date
+
+  grn:
+    sheet: "GRN"
+    required: [grn_no, po_id, sku, grn_date, value_accepted]
+    columns:
+      "GRN Number": grn_no
+      "PO Number": po_id
+      "SKU": sku
+      "GRN Date": grn_date
+      "Accepted Qty": qty_accepted
+      "Accepted Value": value_accepted
+      "Rejected Qty": qty_rejected
+      "Rejection Code": rejection_code
+
+  # Full rejections have no GRN (definition in CLAUDE.md section 3), so the
+  # refusal must come from somewhere else: an unloading or refusal note.
+  rejection:
+    sheet: "Rejections"
+    required: [po_id, sku, rejected_date]
+    columns:
+      "PO Number": po_id
+      "SKU": sku
+      "Rejected On": rejected_date
+      "Rejected Qty": qty_rejected
+      "Rejection Code": rejection_code
+
+  remark:
+    sheet: "Remarks"
+    required: [po_id, text]
+    columns:
+      "PO Number": po_id
+      "Remark Date": date
+      "Source": source
+      "Remark": text
