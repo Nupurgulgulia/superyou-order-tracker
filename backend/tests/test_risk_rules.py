@@ -47,6 +47,20 @@ def test_not_dispatched_late_boundary():
     assert not fired(facts(bookings=booked(AS_OF + timedelta(days=3))), "not_dispatched_late")
 
 
+def test_not_dispatched_late_is_stage_aware():
+    # Reserved or packed lines normally dispatch the day before: not flagged 2 or 1 days out...
+    for left in (2, 1):
+        f = facts(bookings=booked(AS_OF + timedelta(days=left)), qty_reserved=100, reserved_date=AS_OF - timedelta(days=1))
+        assert not fired(f, "not_dispatched_late"), left
+    # ...but flagged once the appointment is today and it still has not left.
+    f = facts(bookings=booked(AS_OF), qty_packed=100, packed_date=AS_OF - timedelta(days=1))
+    r = run(f, "not_dispatched_late")
+    assert r.flags and "reserved or packed but not dispatched" in r.flags[0].evidence
+    # Nothing reserved or packed: flagged 2 days out.
+    r = run(facts(bookings=booked(AS_OF + timedelta(days=2))), "not_dispatched_late")
+    assert r.flags and "nothing reserved or packed" in r.flags[0].evidence
+
+
 def test_not_dispatched_late_ignores_dispatched_and_no_appointment():
     assert not fired(facts(bookings=booked(AS_OF + timedelta(days=1)), qty_dispatched=100, dispatch_date=AS_OF), "not_dispatched_late")
     assert not fired(facts(), "not_dispatched_late")

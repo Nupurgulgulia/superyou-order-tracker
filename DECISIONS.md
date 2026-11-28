@@ -81,6 +81,18 @@ Defaults chosen where the brief left something open. Each is a **[PROPOSAL]** to
 | R8 | "Days to appointment" uses the latest known appointment date. | The latest slot is the operative one. |
 | R9 | **Replay definition.** A closed line *ended late or short* if it closed with lost value above zero, or was unloaded after its **first** booked appointment date, or its appointment passed and it was never unloaded. It was *warned in time* if flagged on a day at least 1 day before the reference date: the first booked appointment date, or the PO validity date if none was ever booked. Lines still open are not scored. Recall, precision, median lead time (days) and rupees flagged vs later lost are reported, with "synthetic data: not evidence of real performance". | Brief asks for this definition to be logged. |
 | R10 | The At risk worklist sorts by value at risk (largest first), then days to appointment (soonest first). | Brief. |
+| R11 | **`not_dispatched_late` made stage-aware (Task 3, A1).** Diagnosis on the replay: 64 of 85 flags (75%) fired 2 days before the appointment on lines already reserved or packed that then dispatched normally the day before. That is the synthetic one-day dispatch lead, not a risk. Now: nothing reserved or packed → flag at `days_before_appointment_not_started` (2); reserved or packed → flag at `days_before_appointment_started` (0, the appointment day). Both are in `rules.yaml`; `calibrated` stays false. | See the table below. |
+
+**R11 before and after (synthetic, hard remarks, seed 7; not evidence of real performance)**
+
+| Dataset | Version | Recall | Precision | Median lead | not_dispatched_late flagged / ended late or short |
+|---|---|---|---|---|---|
+| Task 2 demo data (no coverage set) | Before | 61.0% (64 of 105) | 49.2% (64 of 130) | 2.0 days | 85 / 21 |
+| Task 2 demo data (no coverage set) | After | 55.2% (58 of 105) | 96.7% (58 of 60) | 2.0 days | 8 / 8 |
+| Current data (with coverage set, A3) | Before | 48.8% (98 of 201) | 57.3% (98 of 171) | 3.0 days | 93 / 29 |
+| Current data (with coverage set, A3) | After | 45.8% (92 of 201) | 91.1% (92 of 101) | 3.0 days | 16 / 16 |
+
+**Target not met: recall fell below 61%.** The 6 true positives lost on the Task 2 data were 4 partial refusals at the buyer (DAMAGED, NEAR_EXPIRY, LABEL_ERROR) and 2 lines whose reschedule was booked less than a day before the slot. In the synthetic generator, refusals are drawn at random, with no signal before the appointment. The old rule "caught" them only by flagging almost every line 2 days out, so the old 61% recall was inflated by a near-blanket flag. No change to this rule can recover them legitimately. Setting `days_before_appointment_started: 2` restores the old behaviour. To confirm with SuperYou: on real data, is there a pre-appointment signal for refusals (for example a buyer or DC refusal history)? That would be a new rule, out of this task's scope.
 
 ## Loss components and tagging (Task 2)
 
@@ -108,6 +120,21 @@ Defaults chosen where the brief left something open. Each is a **[PROPOSAL]** to
 | V4 | Gold labels: the generator writes `<workbook>_gold.csv` next to the workbook (in git-ignored `data/`). Only the accuracy code reads it; it is never a workbook sheet or a table. The hosted demo ships a precomputed `deploy/accuracy_report.json` instead. | Brief. |
 | V5 | `--hard-remarks` adds paraphrases, typos, Hinglish, two-cause remarks, no-information remarks, misleading remarks, remarks without an SKU prefix, and some DAMAGED rejections whose true owner is the buyer's DC. Remark text uses its own random stream so order data stays stable. The default templated remarks echo their cause and are too easy; the report says so. The hosted demo uses hard remarks. | Honest measurement. |
 | V6 | Overall accuracy = owner AND reason both right. Coverage = share of lost rupees whose tag has a known owner AND a known reason. Review rate = share of components with `needs_review = 1`. Counts are shown beside every percentage; classes with fewer than 5 examples are flagged. | Brief. |
+| V8 | **Tagger fix (Task 3, A2).** All 21 SuperYou-warehouse losses tagged owner "unknown" were *not supplied* components. Causes: (1) warehouse-shortage shorthand was missing from the keyword rules ("not in bin", "bin khali", "short shipped", "only N picked", "WH had N", "inventory showed stock"); (2) the structured tagger ignored its own signal: dispatched below ordered at the SuperYou warehouse. Fix: added that vocabulary and "awaiting CM supply"-style contract-manufacturer phrases to `taxonomy.yaml`; the *not supplied* default owner is now SuperYou warehouse at confidence 0.65 (below 0.7, so a contract-manufacturer remark overrides it and an unconfirmed tag still goes to review). **Caveat:** part of the gain is the default matching the synthetic majority (70% of synthetic shortfalls are warehouse-owned); re-check on real data. | Requested fix; logged as tuning. |
+| V9 | **Labelled coverage set (A3).** The generator adds 96 single-line POs (12 scenarios x 8) so that every owner and every reason, including "unknown", has at least 8 labelled components. Remarks mix English, Devanagari Hindi, Hinglish and shorthand, and include no-information and empty remarks. They use their own random stream; gold labels stay in the separate CSV. Also added generic Devanagari terms to each keyword rule, since remarks may mix Hindi (CLAUDE.md section 8). The small-sample warning is kept. | Brief. |
+| V10 | **Evidence rule (A4).** A tag is auto-accepted only if it is at or above the threshold **and** quotes non-empty evidence; otherwise it goes to review. Tests inject a confident tagger with no evidence, and check that no auto tag on synthetic data has empty evidence. | Brief. |
+
+**V8 and V9: tagger before and after (synthetic, hard remarks, seed 7; not evidence of real accuracy)**
+
+| Step | Sample | Overall | Owner | Reason | Review rate | Coverage (rupees) |
+|---|---|---|---|---|---|---|
+| Before A2 | 78 components | 62.8% (49) | 62.8% (49) | 93.6% (73) | 35.9% (28) | 68.0% |
+| After A2 | 78 components | 93.6% (73) | 93.6% (73) | 97.4% (76) | 21.8% (17) | 92.1% |
+| A3 coverage set added | 174 components | 88.5% (154) | 88.5% (154) | 96.6% (168) | 21.8% (38) | 91.3% |
+| A3 + Devanagari terms | 174 components | 89.7% (156) | 89.7% (156) | 97.1% (169) | 20.1% (35) | 92.4% |
+
+Known weak spots, left as they are: buyer-warehouse owner recall is 56% (damage at the buyer's dock carries the DAMAGED code, which maps to the transporter); contract-manufacturer recall is 69%.
+
 | V7 | **No tuning to gold labels.** First measured run (seed 7): templated remarks 96.2% (75 of 78), hard remarks 62.8% (49 of 78). No taxonomy or tagger change was made after seeing these numbers. One redaction bug (Delhi-style vehicle numbers such as `DL-1C-AB-1234` were missed) was found by a unit test and fixed; it does not affect accuracy. | Brief: log any tuning. |
 
 ## Synthetic data

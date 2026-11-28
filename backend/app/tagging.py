@@ -73,9 +73,14 @@ def build_inputs(conn: sqlite3.Connection) -> list[tuple[TagInput, dict]]:
     return out
 
 
+def accepted(a: TagOutput, threshold: float) -> bool:
+    """Auto-accept only a confident tag that carries quoted evidence."""
+    return a.confidence >= threshold and not a.needs_review and bool((a.evidence or "").strip())
+
+
 def choose(attempts: list[TagOutput], threshold: float) -> TagOutput:
     for a in attempts:
-        if a.confidence >= threshold and not a.needs_review:
+        if accepted(a, threshold):
             return a
     best = max(attempts, key=lambda a: a.confidence)
     best.needs_review = True
@@ -83,13 +88,14 @@ def choose(attempts: list[TagOutput], threshold: float) -> TagOutput:
 
 
 def run(conn: sqlite3.Connection, level: str = "keyword", allow_external: bool = False, dry_run: bool = False,
-        out: Callable[[str], None] = print, llm_client=None) -> dict:
+        out: Callable[[str], None] = print, llm_client=None, taggers: list | None = None) -> dict:
     if level not in LEVELS:
         raise ValueError(f"tagger must be one of {LEVELS}")
     threshold = float(config.tagging()["confidence_threshold"])
-    taggers = [StructuredTagger()]
-    if level in ("keyword", "llm"):
-        taggers.append(KeywordTagger())
+    if taggers is None:  # tests may inject taggers
+        taggers = [StructuredTagger()]
+        if level in ("keyword", "llm"):
+            taggers.append(KeywordTagger())
     llm = None
     if level == "llm":
         llm = LLMTagger(allow_external=allow_external, dry_run=dry_run, client=llm_client, out=out)  # raises if disabled
@@ -104,7 +110,7 @@ def run(conn: sqlite3.Connection, level: str = "keyword", allow_external: bool =
         for t in taggers:
             a = t.tag(item)
             attempts.append(a)
-            if a.confidence >= threshold and not a.needs_review:
+            if accepted(a, threshold):
                 break
         else:
             if llm is not None:

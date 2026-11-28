@@ -103,6 +103,49 @@ MISLEADING = {  # remark points at a cause that is NOT the true one
 }
 SECOND_CAUSE = [" and label wrong on rest", " + some cs damaged", ", also slot was late"]
 
+# Coverage set: single-line synthetic POs that guarantee at least
+# COVERAGE_PER_SCENARIO labelled examples of every owner and reason, with
+# English, Devanagari Hindi, Hinglish, shorthand and no-information remarks.
+# (scenario, kind, code, (owner, reason), remark variants). "" = no remark.
+COVERAGE_PER_SCENARIO = 8
+COVERAGE = [
+    ("cm_short", "not_supplied", None, CM_SHORT,
+     ["CM batch delayed, only {d} of {o}", "co-packer ne maal nahi bheja time pe", "factory production delayed, short", "awaiting CM supply",
+      "कारखाने से माल देर से आया", "cm supply pending", "batch not ready at co-packer", "pls check"]),
+    ("wh_short", "not_supplied", None, WH_SHORT,
+     ["only {d} picked, rest not in bin", "माल कम था गोदाम में", "WH had {d}, short shipped", "bin khali tha", "stock nahi tha WH mein",
+      "short qty frm wh", "", "noted"]),
+    ("transport_damage", "refused", "DAMAGED", ("transporter", "damage"),
+     ["{n} cs crushd in transit", "रास्ते में डिब्बे टूट गए", "cartons phate hue mile", "dmg {n} cs", "outer carton wet, {n} returned",
+      "transit dmg", "see mail", ""]),
+    ("transport_slot", "refused", "SLOT_MISSED", ("transporter", "missed or changed appointment"),
+     ["truck reached after slot, unloading refused", "गाड़ी देर से पहुंची, स्लॉट छूट गया", "gaadi late, slot gone", "vehicle bounced, appt missed",
+      "reached 2 hrs late", "slot missed", "follow up with team", ""]),
+    ("dc_no_slot", "cancelled_expired", "expired", ("buyer warehouse", "missed or changed appointment"),
+     ["appointment not given by buyer DC, PO lapsed", "DC ne slot nahi diya", "डीसी ने अपॉइंटमेंट नहीं दिया", "no appointment from DC, po expired",
+      "slot nahi mila, PO lapse", "DC never gave a slot", "as discussed on call", ""]),
+    ("near_expiry", "refused", "NEAR_EXPIRY", ("buyer warehouse", "expiry or shelf life"),
+     ["near exp as per DC, {n} returned", "DC says SL low on {n}", "एक्सपायरी कम बोल के वापस किया", "purana maal bol ke wapas",
+      "expiry below buyer norm", "short dated per DC", "ok", ""]),
+    ("short_dated", "refused", "SHELF_LIFE", ("SuperYou warehouse", "expiry or shelf life"),
+     ["full lot rejected, shelf life low", "lot returned, mfg date too old", "शेल्फ लाइफ कम, पूरा लॉट वापस", "SL norms fail, lot wapas",
+      "shelf life < 60 days", "old batch sent", "pls check", ""]),
+    ("label", "refused", "LABEL_ERROR", ("SuperYou warehouse", "label barcode or document error"),
+     ["EAN not scanning on {n}", "MRP sticker galat on {n} pcs", "बारकोड गलत था", "barcde issue, {n} sent back", "label mismatch",
+      "wrong label on cs", "noted", ""]),
+    ("qty_mismatch", "refused", "QTY_MISMATCH", ("PO or data error", "quantity mismatch"),
+     ["invoice and PO not matching, lot refused", "qty mismatch with invoice", "PO aur invoice ka qty alag", "चालान और पीओ की मात्रा अलग",
+      "qty diff in docs, DC refused", "po mismatch", "see mail", ""]),
+    ("dc_damage", "refused", "DAMAGED", ("buyer warehouse", "damage"),
+     ["dmg at DC during unloading by buyer staff", "forklift at DC broke {n} cs", "DC staff ne unloading me toda", "डीसी में उतारते समय टूटा",
+      "damaged at buyer dock while unloading", "dc side dmg", "as discussed on call", ""]),
+    ("cancelled", "cancelled_expired", "cancelled", CANCELLED,
+     ["PO cancelled by buyer", "buyer ne PO cancel kiya", "पीओ रद्द कर दिया गया", "PO withdrawn by platform", "duplicate PO, cancelled",
+      "cancel by platform", "noted", ""]),
+    ("no_info", "refused", None, ("unknown", "unknown"),
+     ["pls check", "as discussed on call", "see mail", "noted", "follow up with team", "ok", "", "जांच करें"]),
+]
+
 
 def pick(rng, weighted):
     r, acc = rng.random(), 0.0
@@ -125,11 +168,11 @@ def known(d):
     return d if dd <= AS_OF else None
 
 
-def generate(seed: int = 7, clean: bool = False, hard_remarks: bool = False) -> dict[str, pd.DataFrame]:
-    return generate_with_gold(seed, clean, hard_remarks)[0]
+def generate(seed: int = 7, clean: bool = False, hard_remarks: bool = False, coverage: bool = True) -> dict[str, pd.DataFrame]:
+    return generate_with_gold(seed, clean, hard_remarks, coverage)[0]
 
 
-def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = False) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
+def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = False, coverage: bool = True) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
     """Returns (workbook sheets, gold labels). Gold labels are the true owner
     and reason of every loss component; they go to a SEPARATE CSV."""
     rng = random.Random(seed)
@@ -285,6 +328,9 @@ def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = 
                         "PO Expiry Date": expiry, "PO Total Value": po_total, "PO Status": hdr_status,
                         "Cancelled On": known(cancelled_on)})
 
+    if coverage:
+        add_coverage_set(random.Random(seed + 2000), hdr, lines, ful, shp, apt, grn, rej, rmk, gold)
+
     sheets = {
         "PO Header": pd.DataFrame(hdr), "PO Lines": pd.DataFrame(lines), "Fulfilment": pd.DataFrame(ful),
         "Shipments": pd.DataFrame(shp), "Appointments": pd.DataFrame(apt), "GRN": pd.DataFrame(grn),
@@ -306,6 +352,60 @@ def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = 
     ])
     gold_df = pd.DataFrame(gold, columns=["component_id", "po_line_id", "kind", "owner", "reason", "scenario"])
     return sheets, gold_df
+
+
+def add_coverage_set(rng: random.Random, hdr, lines, ful, shp, apt, grn, rej, rmk, gold) -> None:
+    """Append the labelled coverage POs (one line each, all closed before AS_OF)."""
+    po_seq, grn_seq, shp_seq = 4600000, 990000, 71000
+    for s_i, (scenario, kind, code, truth_or, variants) in enumerate(COVERAGE):
+        for k in range(COVERAGE_PER_SCENARIO):
+            po_seq += 1
+            po_id = f"SYN-PO-{po_seq}"
+            po_day = FIRST_MONDAY + timedelta(days=(s_i * 3 + k * 2) % 15)   # early enough to close by AS_OF
+            channel = rng.choice(list(CHANNELS))
+            buyer, wh, dc = rng.choice(CHANNELS[channel]), rng.choice(WAREHOUSES), rng.choice(BUYER_DCS)
+            sku, name, price = rng.choice(SKUS)
+            qty = rng.choice([48, 96, 120, 240]) if price < 500 else rng.choice([12, 24, 36])
+            req, expiry = po_day + timedelta(days=4), po_day + timedelta(days=10)
+            dispatch, appt = po_day + timedelta(days=1), po_day + timedelta(days=4)
+            sent = qty
+            if kind == "not_supplied":
+                sent = int(qty * rng.choice([0.5, 0.75]))
+            cancelled = code == "cancelled"
+            never = code in ("cancelled", "expired")
+            lines.append({"PO Number": po_id, "SKU": sku, "SKU Description": name, "Ordered Qty": qty, "Unit Price": price, "Line Value": qty * price})
+            hdr.append({"PO Number": po_id, "Buyer": buyer, "Channel": channel, "Buyer Warehouse": dc, "Source Warehouse": wh,
+                        "PO Date": po_day, "Requested Delivery Date": req, "PO Expiry Date": expiry, "PO Total Value": qty * price,
+                        "PO Status": "Cancelled" if cancelled else "Open", "Cancelled On": po_day + timedelta(days=1) if cancelled else None})
+            gold.append({"component_id": f"{po_id}|{sku}#{kind}", "po_line_id": f"{po_id}|{sku}", "kind": kind,
+                         "owner": truth_or[0], "reason": truth_or[1], "scenario": f"coverage:{scenario}"})
+            text = variants[k % len(variants)]
+            n = max(1, qty // 4)
+            if text:
+                rmk.append({"PO Number": po_id, "Remark Date": appt, "Source": "Synthetic coverage note",
+                            "Remark": f"{sku}: " + text.format(n=n, d=sent, o=qty)})
+            if never:
+                ful.append({"PO Number": po_id, "SKU": sku, "Source Warehouse": wh, "Reserved Qty": None, "Reserved On": None,
+                            "Packed Qty": None, "Packed On": None, "Batch": None, "Batch Expiry": None, "Dispatched Qty": None, "Dispatch Date": None})
+                if not cancelled:
+                    apt.append({"PO Number": po_id, "Appointment Date": appt, "Slot": rng.choice(SLOTS), "Booked On": po_day + timedelta(days=1)})
+                continue
+            bexp = po_day + timedelta(days=rng.randint(30, 50) if scenario == "short_dated" else rng.randint(90, 200))
+            ful.append({"PO Number": po_id, "SKU": sku, "Source Warehouse": wh, "Reserved Qty": sent, "Reserved On": po_day,
+                        "Packed Qty": sent, "Packed On": po_day, "Batch": f"SYN-C{po_seq}", "Batch Expiry": bexp,
+                        "Dispatched Qty": sent, "Dispatch Date": dispatch})
+            apt.append({"PO Number": po_id, "Appointment Date": appt, "Slot": rng.choice(SLOTS), "Booked On": po_day + timedelta(days=1)})
+            shp_seq += 1
+            shp.append({"Shipment ID": f"SYN-SHP-{shp_seq}", "PO Number": po_id, "Transporter": rng.choice(TRANSPORTERS),
+                        "Dispatched At": at(dispatch, 20), "ETA": at(appt, 9), "Delivered At": at(appt, 10)})
+            if code in ("SLOT_MISSED", "SHELF_LIFE", "QTY_MISMATCH"):          # whole lot refused: no GRN
+                rej.append({"PO Number": po_id, "SKU": sku, "Rejected On": appt, "Rejected Qty": sent, "Rejection Code": code})
+                continue
+            rejected = n if kind == "refused" else 0
+            grn_seq += 1
+            grn.append({"GRN Number": f"SYN-GRN-{grn_seq}", "PO Number": po_id, "SKU": sku, "GRN Date": appt + timedelta(days=1),
+                        "Accepted Qty": sent - rejected, "Accepted Value": (sent - rejected) * price,
+                        "Rejected Qty": rejected or None, "Rejection Code": code if rejected else None})
 
 
 def gold_path(workbook: Path) -> Path:

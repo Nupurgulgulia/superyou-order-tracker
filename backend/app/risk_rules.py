@@ -133,13 +133,22 @@ def lane_samples(contexts: list[LineContext], as_of: date) -> dict[tuple, list[i
 # ------------------------------------------------------------ the six rules
 
 def r_not_dispatched_late(c, res, as_of, rule, ctx):
+    """Stage-aware: a line already reserved or packed normally dispatches the
+    day before its appointment, so it is flagged only once that lead is used
+    up; a line with nothing reserved or packed is flagged earlier."""
     f = c.facts
     if _known(f.dispatch_date, as_of) or res.appointment_date is None:
         return None
     left = (res.appointment_date - as_of).days
-    n = int(rule.get("days_before_appointment", 2))
+    started = bool(_known(f.packed_date, as_of) or _known(f.reserved_date, as_of))
+    if started:
+        n = int(rule.get("days_before_appointment_started", 0))
+        stage = "reserved or packed but not dispatched"
+    else:
+        n = int(rule.get("days_before_appointment_not_started", 2))
+        stage = "nothing reserved or packed"
     if left <= n:
-        return f"Not dispatched; appointment {_days(left)} (threshold {n} days)"
+        return f"Not dispatched ({stage}); appointment {_days(left)} (threshold {n} days)"
 
 
 def r_short_reserved_or_packed(c, res, as_of, rule, ctx):

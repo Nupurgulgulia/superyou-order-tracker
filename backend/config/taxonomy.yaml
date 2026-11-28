@@ -28,7 +28,10 @@ reasons:
 # Confidence below tagging.confidence_threshold (0.7) lets the keyword
 # tagger try to do better; if nothing does, the tag goes to review.
 kind_defaults:
-  not_supplied:      {owner: unknown, reason: short stock or under-supply, confidence: 0.6}
+  # Dispatched below ordered at the SuperYou warehouse: the warehouse is the
+  # default owner. Below the 0.7 threshold, so a remark naming the contract
+  # manufacturer can override it, and an unconfirmed tag still goes to review.
+  not_supplied:      {owner: SuperYou warehouse, reason: short stock or under-supply, confidence: 0.65}
   cancelled:         {owner: buyer or platform team, reason: PO cancelled or expired, confidence: 0.8}
   expired:           {owner: unknown, reason: PO cancelled or expired, confidence: 0.5}
   refused_no_code:   {owner: unknown, reason: unknown, confidence: 0.3}
@@ -50,58 +53,59 @@ codes:
 
 # Keyword tagger: regular expressions over (redacted) remark text, matched
 # case-insensitively. "kinds" limits a rule to some loss-component kinds.
-# Includes common Hindi/Hinglish shorthand. Higher confidence wins.
+# Includes common Hinglish shorthand and Devanagari terms (matched as plain text:
+# Python regex word boundaries do not work inside Devanagari). Higher confidence wins.
 keywords:
   - id: buyer_dc_no_slot
-    pattern: 'appointment not (given|provided)|no appointment|(dc|buyer) (did not|didn''t|never) (give|provide)|slot nahi (mila|diya)|appt nahi'
+    pattern: 'appointment not (given|provided)|no appointment|(dc|buyer) (did not|didn''t|never) (give|provide)|slot nahi (mila|diya)|appt nahi|अपॉइंटमेंट नहीं|स्लॉट नहीं'
     owner: buyer warehouse
     reason: missed or changed appointment
     confidence: 0.8
     kinds: [cancelled_expired, refused, residual]
   - id: cm_short
-    pattern: '\b(cm|contract manufacturer|manufacturer|factory|co-?packer)\b[^.]*\b(delay\w*|short|late|nahi|pending)\b|batch (not ready|short|delayed)|production (delay\w*|short)'
+    pattern: '\b(cm|contract manufacturer|manufacturer|factory|co-?packer)\b[^.]*\b(delay\w*|short|late|nahi|pending|not ready)\b|batch (not ready|short|delayed)|production (delay\w*|short)|awaiting (cm|manufacturer|factory|co-?packer)|(cm|factory) (supply|maal) (nahi|pending|late)|कारखाने|फैक्ट्री'
     owner: contract manufacturer
     reason: short stock or under-supply
     confidence: 0.78
     kinds: [not_supplied, cancelled_expired, residual]
   - id: short_stock
-    pattern: 'short (qty|quantity|supply|stock)|stock not available|no stock|out of stock|stock nahi|maal (kam|nahi)|kam (maal|tha|aaya|bheja)|qty kam|part(ial)? dispatch|under.?suppl\w*|shortage|less qty'
+    pattern: 'short (qty|quantity|supply|stock)|stock not available|no stock|out of stock|stock nahi|maal (kam|nahi)|kam (maal|tha|aaya|bheja)|qty kam|part(ial)? dispatch|under.?suppl\w*|shortage|less qty|short.?shipped|not in (the )?bin|bin (khali|empty)|only \d+ (picked|packed|bheja|sent)|picked only|\bwh had \d+|inventory (showed|shows|mismatch)|phantom stock|no inventory|माल कम|स्टॉक नहीं'
     owner: SuperYou warehouse
     reason: short stock or under-supply
     confidence: 0.75
     kinds: [not_supplied, cancelled_expired, residual]
   - id: damage
-    pattern: '\b(damag\w*|dmg|broken|crushed|torn|leak\w*|toota|tuta|phata|dented)\b'
+    pattern: '\b(damag\w*|dmg|broken|crushed|torn|leak\w*|toota|tuta|phat\w*|dented)\b|टूट|डैमेज'
     owner: transporter
     reason: damage
     confidence: 0.75
     kinds: [refused, residual]
   - id: expiry
-    pattern: 'expir\w*|shelf.?life|near.?exp\w*|short.?dated|old stock|purana maal|\bsl\b'
+    pattern: 'expir\w*|shelf.?life|near.?exp\w*|short.?dated|old stock|purana maal|\bsl\b|एक्सपायरी|शेल्फ लाइफ'
     owner: buyer warehouse
     reason: expiry or shelf life
     confidence: 0.7
     kinds: [refused, residual]
   - id: appointment
-    pattern: '\bslot\w*|appointment|\bappt\b|bounced|vehicle (delay|late)|truck (late|delay\w*|reached after)|dc capacity|unloading refused|re-?book\w*'
+    pattern: '\bslot\w*|appointment|\bappt\b|bounced|vehicle (delay|late)|truck (late|delay\w*|reached after)|dc capacity|unloading refused|re-?book\w*|देर से पहुंच|स्लॉट छूट'
     owner: transporter
     reason: missed or changed appointment
     confidence: 0.7
     kinds: [refused, cancelled_expired, residual]
   - id: label
-    pattern: 'label\w*|barcode|\bmrp\b|\bean\b|document\w*|invoice (error|wrong)'
+    pattern: 'label\w*|barcode|\bmrp\b|\bean\b|document\w*|invoice (error|wrong)|बारकोड|लेबल'
     owner: SuperYou warehouse
     reason: label barcode or document error
     confidence: 0.72
     kinds: [refused, residual]
   - id: qty_mismatch
-    pattern: '(qty|quantity) mismatch|mismatch with (invoice|po)|po mismatch|wrong (sku|qty|quantity)|excess (qty|quantity)'
+    pattern: '(qty|quantity) mismatch|mismatch with (invoice|po)|po mismatch|wrong (sku|qty|quantity)|excess (qty|quantity)|मात्रा अलग'
     owner: PO or data error
     reason: quantity mismatch
     confidence: 0.75
     kinds: [refused, residual]
   - id: cancelled
-    pattern: 'cancel\w*|duplicate po'
+    pattern: 'cancel\w*|duplicate po|रद्द'
     owner: buyer or platform team
     reason: PO cancelled or expired
     confidence: 0.75

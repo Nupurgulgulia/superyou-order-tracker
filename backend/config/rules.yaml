@@ -11,8 +11,13 @@ rules:
     enabled: true
     label: "At risk: late"
     severity: 3
-    description: Open line not yet dispatched and the appointment is close.
-    days_before_appointment: 2        # flag when appointment_date - as_of <= this
+    description: Open line not yet dispatched and the appointment is close (stage-aware).
+    # Flag when appointment_date - as_of <= the threshold for the line's stage.
+    # Nothing reserved or packed yet: warn early.
+    days_before_appointment_not_started: 2
+    # Already reserved or packed: these normally dispatch the day before the
+    # appointment, so warn only once that lead is used up (0 = appointment today).
+    days_before_appointment_started: 0
 
   - id: short_reserved_or_packed
     enabled: true

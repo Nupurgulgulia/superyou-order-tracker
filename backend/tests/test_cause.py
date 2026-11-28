@@ -245,6 +245,57 @@ def test_llm_runs_only_below_threshold_and_logs_model(fresh, monkeypatch):
     assert row is None or tuple(row) == ("fake-model", "v-test")
 
 
+# --- evidence rule ------------------------------------------------------------
+
+class NoEvidenceTagger:
+    """Confident but quotes nothing: must never be auto-accepted."""
+    name = "fake"
+
+    def tag(self, item):
+        from app.tagger import TagOutput
+        return TagOutput("transporter", "damage", 0.99, "   ", False, "fake")
+
+
+def test_tag_without_evidence_is_never_auto_accepted(fresh):
+    c, _, _ = fresh
+    tagging.run(c, "keyword", taggers=[NoEvidenceTagger()])
+    rows = c.execute("SELECT status, needs_review, evidence_text FROM loss_tag").fetchall()
+    assert rows and all(r["status"] == "needs_review" and r["needs_review"] == 1 for r in rows)
+
+
+def test_every_auto_tag_on_synthetic_data_quotes_evidence(loaded):
+    conn, _, _ = loaded
+    bad = conn.execute("SELECT COUNT(*) FROM loss_tag WHERE status = 'auto' AND TRIM(COALESCE(evidence_text, '')) = ''").fetchone()[0]
+    assert bad == 0
+
+
+# --- labelled set ---------------------------------------------------------------
+
+def test_labelled_set_has_at_least_8_per_owner_and_reason(loaded):
+    import csv
+    from collections import Counter
+    from scripts.generate_synthetic import gold_path
+    conn, _, wb = loaded
+    with open(gold_path(wb), encoding="utf-8") as fh:
+        gold = list(csv.DictReader(fh))
+    have = {r[0] for r in conn.execute("SELECT component_id FROM loss_component")}
+    matched = [g for g in gold if g["component_id"] in have]
+    owners_c, reasons_c = Counter(g["owner"] for g in matched), Counter(g["reason"] for g in matched)
+    assert set(owners_c) == set(owners()) and set(reasons_c) == set(reasons())
+    assert min(owners_c.values()) >= 8 and min(reasons_c.values()) >= 8, (owners_c, reasons_c)
+    # Gold labels live in their own file, never in the workbook the tagger reads
+    import openpyxl
+    assert not any("gold" in n.lower() for n in openpyxl.load_workbook(wb, read_only=True).sheetnames)
+
+
+def test_devanagari_and_shorthand_remarks():
+    k = KeywordTagger()
+    assert k.tag(item("not_supplied", remarks=["SYN-SKU-01: माल कम था गोदाम में"])).owner == "SuperYou warehouse"
+    assert k.tag(item("not_supplied", remarks=["SYN-SKU-01: only 40 picked, rest not in bin"])).owner == "SuperYou warehouse"
+    assert k.tag(item("not_supplied", remarks=["awaiting CM supply"])).owner == "contract manufacturer"
+    assert k.tag(item("refused", remarks=["रास्ते में डिब्बे टूट गए"])).reason == "damage"
+
+
 # --- redaction ----------------------------------------------------------------
 
 @pytest.mark.parametrize("text,gone,token", [
