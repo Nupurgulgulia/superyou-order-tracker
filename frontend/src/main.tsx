@@ -5,7 +5,9 @@ import { Layout } from "./components/Layout";
 import { Empty } from "./components/ui";
 import "./index.css";
 import { OrderScreen } from "./screens/OrderScreen";
+import { CauseScreen } from "./screens/CauseScreen";
 import { QualityScreen } from "./screens/QualityScreen";
+import { RiskScreen } from "./screens/RiskScreen";
 import { WeekScreen } from "./screens/WeekScreen";
 
 function useRoute() {
@@ -31,6 +33,8 @@ function App() {
   else if (!meta.loaded) body = <Empty>No data loaded. Run <code>python scripts/load.py --synthetic</code> in backend/.</Empty>;
   else if (route.startsWith("order")) body = <OrderScreen poId={decodeURIComponent(route.split("/")[1] ?? "") || undefined} />;
   else if (route.startsWith("quality")) body = <QualityScreen />;
+  else if (route.startsWith("risk")) body = <RiskScreen meta={meta} />;
+  else if (route.startsWith("cause")) body = <CauseScreen meta={meta} />;
   else body = <WeekScreen meta={meta} />;
 
   return <Layout route={route} meta={meta}>{body}</Layout>;

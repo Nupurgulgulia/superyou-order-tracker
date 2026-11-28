@@ -1,0 +1,118 @@
+# Loss taxonomy: who owns a lost rupee and why.
+#
+# STATUS: PROPOSAL. Every owner, reason, code mapping and keyword rule below
+# is a draft pending SuperYou's confirmation (CLAUDE.md section 8, open
+# questions 4 and 5). Edit this file, not the code.
+status: PROPOSAL
+
+owners:
+  - contract manufacturer
+  - SuperYou warehouse
+  - transporter
+  - buyer warehouse
+  - buyer or platform team
+  - PO or data error
+  - unknown
+
+reasons:
+  - short stock or under-supply
+  - expiry or shelf life
+  - damage
+  - missed or changed appointment
+  - quantity mismatch
+  - label barcode or document error
+  - PO cancelled or expired
+  - unknown
+
+# Structured tagger: defaults by loss-component kind (no remark text needed).
+# Confidence below tagging.confidence_threshold (0.7) lets the keyword
+# tagger try to do better; if nothing does, the tag goes to review.
+kind_defaults:
+  not_supplied:      {owner: unknown, reason: short stock or under-supply, confidence: 0.6}
+  cancelled:         {owner: buyer or platform team, reason: PO cancelled or expired, confidence: 0.8}
+  expired:           {owner: unknown, reason: PO cancelled or expired, confidence: 0.5}
+  refused_no_code:   {owner: unknown, reason: unknown, confidence: 0.3}
+  residual:          {owner: unknown, reason: unknown, confidence: 0.2}
+
+# Structured tagger: buyer rejection codes (from the GRN or rejection sheet).
+codes:
+  DAMAGED:      {owner: transporter, reason: damage, confidence: 0.85}
+  NEAR_EXPIRY:  {owner: buyer warehouse, reason: expiry or shelf life, confidence: 0.8,
+                 short_dated_owner: SuperYou warehouse}
+  SHELF_LIFE:   {owner: buyer warehouse, reason: expiry or shelf life, confidence: 0.8,
+                 short_dated_owner: SuperYou warehouse}
+  LABEL_ERROR:  {owner: SuperYou warehouse, reason: label barcode or document error, confidence: 0.85}
+  QTY_MISMATCH: {owner: PO or data error, reason: quantity mismatch, confidence: 0.85}
+  SLOT_MISSED:  {owner: transporter, reason: missed or changed appointment, confidence: 0.85}
+# short_dated_owner applies when the batch expiry shows SuperYou shipped stock
+# with less shelf life at delivery than the buyer's minimum (rules.yaml
+# shelf_life_below_minimum). Then the owner is SuperYou, not the buyer.
+
+# Keyword tagger: regular expressions over (redacted) remark text, matched
+# case-insensitively. "kinds" limits a rule to some loss-component kinds.
+# Includes common Hindi/Hinglish shorthand. Higher confidence wins.
+keywords:
+  - id: buyer_dc_no_slot
+    pattern: 'appointment not (given|provided)|no appointment|(dc|buyer) (did not|didn''t|never) (give|provide)|slot nahi (mila|diya)|appt nahi'
+    owner: buyer warehouse
+    reason: missed or changed appointment
+    confidence: 0.8
+    kinds: [cancelled_expired, refused, residual]
+  - id: cm_short
+    pattern: '\b(cm|contract manufacturer|manufacturer|factory|co-?packer)\b[^.]*\b(delay\w*|short|late|nahi|pending)\b|batch (not ready|short|delayed)|production (delay\w*|short)'
+    owner: contract manufacturer
+    reason: short stock or under-supply
+    confidence: 0.78
+    kinds: [not_supplied, cancelled_expired, residual]
+  - id: short_stock
+    pattern: 'short (qty|quantity|supply|stock)|stock not available|no stock|out of stock|stock nahi|maal (kam|nahi)|kam (maal|tha|aaya|bheja)|qty kam|part(ial)? dispatch|under.?suppl\w*|shortage|less qty'
+    owner: SuperYou warehouse
+    reason: short stock or under-supply
+    confidence: 0.75
+    kinds: [not_supplied, cancelled_expired, residual]
+  - id: damage
+    pattern: '\b(damag\w*|dmg|broken|crushed|torn|leak\w*|toota|tuta|phata|dented)\b'
+    owner: transporter
+    reason: damage
+    confidence: 0.75
+    kinds: [refused, residual]
+  - id: expiry
+    pattern: 'expir\w*|shelf.?life|near.?exp\w*|short.?dated|old stock|purana maal|\bsl\b'
+    owner: buyer warehouse
+    reason: expiry or shelf life
+    confidence: 0.7
+    kinds: [refused, residual]
+  - id: appointment
+    pattern: '\bslot\w*|appointment|\bappt\b|bounced|vehicle (delay|late)|truck (late|delay\w*|reached after)|dc capacity|unloading refused|re-?book\w*'
+    owner: transporter
+    reason: missed or changed appointment
+    confidence: 0.7
+    kinds: [refused, cancelled_expired, residual]
+  - id: label
+    pattern: 'label\w*|barcode|\bmrp\b|\bean\b|document\w*|invoice (error|wrong)'
+    owner: SuperYou warehouse
+    reason: label barcode or document error
+    confidence: 0.72
+    kinds: [refused, residual]
+  - id: qty_mismatch
+    pattern: '(qty|quantity) mismatch|mismatch with (invoice|po)|po mismatch|wrong (sku|qty|quantity)|excess (qty|quantity)'
+    owner: PO or data error
+    reason: quantity mismatch
+    confidence: 0.75
+    kinds: [refused, residual]
+  - id: cancelled
+    pattern: 'cancel\w*|duplicate po'
+    owner: buyer or platform team
+    reason: PO cancelled or expired
+    confidence: 0.75
+    kinds: [cancelled_expired]
+
+# A match is ignored when one of these words appears up to 3 words before it
+# ("not damaged", "no shortage").
+negation: '\b(not|no|never|without|nahi|nahin|na)\b'
+# A match in a remark with one of these is uncertain: confidence x factor.
+uncertainty: '\b(maybe|may be|possibly|probably|might|perhaps|shayad|not sure|unclear|lagta)\b|\?'
+uncertainty_factor: 0.6
+# When remarks point at two different causes, confidence is capped here so
+# the tag goes to review.
+conflict_confidence: 0.6

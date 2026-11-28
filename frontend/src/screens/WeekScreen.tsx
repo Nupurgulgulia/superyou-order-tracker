@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, Basis, Bridge, Filters, Group, Measure, Meta } from "../api";
 import { BehindPanel } from "../components/BehindPanel";
-import { BalanceCheck, MeasureDot } from "../components/ui";
+import { BalanceCheck, CalibrationNote, MeasureDot } from "../components/ui";
 import { BASIS_LABEL, MEASURE_LABEL, pct, rupees, weekLabel } from "../format";
 
 const MEASURES: Measure[] = ["raised", "accepted", "pending", "lost"];
@@ -71,6 +71,18 @@ export function WeekScreen({ meta }: { meta: Meta }) {
             ))}
           </section>
           <BalanceCheck ok={bridge!.balances} detail={`Raised ${rupees(t.raised)} = Accepted ${rupees(t.accepted)} + Pending ${rupees(t.pending)} + Lost ${rupees(t.lost)}, checked on every line and every row below.`} />
+
+          <a href="#/risk" className="card flex flex-wrap items-center justify-between gap-3 border-l-4 border-l-status-risk p-4 hover:border-ink">
+            <span>
+              <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-status-risk"><span aria-hidden>⚠</span>Value at risk today</span>
+              <span className="mt-1 block font-heading text-2xl font-extrabold num">{rupees(bridge!.value_at_risk.value_paise)}</span>
+              <span className="block text-xs text-ink-muted">
+                Pending value on {bridge!.value_at_risk.lines} open line{bridge!.value_at_risk.lines === 1 ? "" : "s"} across {bridge!.value_at_risk.pos} POs with at least one risk flag, same filters as above.
+              </span>
+              <CalibrationNote calibrated={meta.risk_calibrated} />
+            </span>
+            <span className="text-sm font-semibold text-brand-strong">Needs action today: open the At risk list →</span>
+          </a>
 
           <section className="card p-5">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">

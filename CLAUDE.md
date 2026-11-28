@@ -150,10 +150,10 @@ This is an internal operations tool: express the brand through colour, type, log
 
 ## 14. Roadmap (prompt sequence)
 
-1. **Task 1 (current):** foundation, brand system, ingestion, PO ledger, status engine, weekly bridge, Order and Week screens, on synthetic data.
-2. Risk rules and Order-screen alerts.
-3. AI tagger for owner and reason, with review queue.
-4. Cause screen and the accuracy test against SuperYou's reviewed sample.
+1. **Task 1 (done):** foundation, brand system, ingestion, PO ledger, status engine, weekly bridge, Order and Week screens, on synthetic data.
+2. Risk rules and Order-screen alerts (done, Task 2).
+3. AI tagger for owner and reason, with review queue (done, Task 2; LLM off by default).
+4. Cause screen and the accuracy test against SuperYou's reviewed sample (done on synthetic data; real sample pending).
 5. Hardening: real Excel mapping, baseline reconciliation, handover notes.
 
 Phase order for the project: Map (statuses, parties, fields, definitions) -> Baseline (by hand) -> Track (ledger, rules, bridge, flags) -> Explain (AI tags, review, accuracy). The brief gives no calendar.
@@ -213,4 +213,34 @@ You are a senior full-stack engineer and product designer. Build the first verti
 - Research part 2 (bottlenecks, D2C practice, adoption plan): https://claude.ai/artifact/Ewnjk9WJrZF3V6fFaRn17T
 - Client problem statement: Mesa AI Lab, "SuperYou: Order Visibility and Lost-Value Dashboard" (PDF).
 
-Last updated: 27 November 2026.
+## 19. Build snapshot (28 November 2026)
+
+Read this to know what exists before changing anything. Details and every default chosen are in `DECISIONS.md` (ids D, W, S, M, I, T for Task 1; R, G, V for Task 2).
+
+**Built and tested (all on synthetic data):**
+- Task 1: ingestion via `mapping.yaml` with validation; PO ledger and `status_event` trail; status engine; weekly bridge; Week, Order and Data Quality screens; zero-paise `reconcile.py`.
+- Task 2 (roadmap items 2 to 4 in section 14):
+  - Six risk rules (`config/rules.yaml`, thresholds default, not calibrated), stored in `risk_flag` with skips in `risk_log`. Order-screen risk panel, "Value at risk today" on the Week screen, and the At risk worklist. `scripts/replay_risk.py` scores flags against what happened later.
+  - Loss components (`loss_component`, rule-based rupees that sum to lost value). Taxonomy in `config/taxonomy.yaml` (PROPOSAL). Structured and Keyword taggers (offline); LLM tagger (provider-agnostic, OFF behind three gates, `--dry-run` payload); redaction (`app/redact.py`); `scripts/tag.py`.
+  - Review queue (Cause → Review). Human tags are never overwritten; every change goes to `tag_audit`. The hosted demo is read-only.
+  - Cause screen (Pareto by owner and by reason, owner-by-reason matrix, "Cause totals balance", coverage, awaiting review). Accuracy report (`scripts/accuracy.py`, Cause → Accuracy) against a reviewed sample; synthetic gold labels come from `generate_synthetic.py` (`--hard-remarks`).
+- Tests: 103 backend (pytest), 9 frontend (Vitest), reconcile, replay and accuracy in `run.ps1 -Test` and `.github/workflows/ci.yml`. Migration 002 adds the Task 2 tables (001 unchanged).
+- Hosted demo: synthetic, hard remarks, read-only (`deploy/`, `api/index.py`, `vercel.json`).
+
+**Measured on synthetic data (seed 7). NOT evidence of real performance:** risk replay recall 61%, precision 49% (hard-remark build); tag accuracy 96.2% (75 of 78) with templated remarks and 62.8% (49 of 78) with hard remarks. No tagger was tuned to these numbers.
+
+**What changes when real data arrives (checklist):**
+1. Sign-off: confirm the NDA scope, store real files only under `data/real/` (git-ignored), and never run `build_demo_db.py` or deploy with real data.
+2. Map columns: edit `backend/config/mapping.yaml` sheet and column names; load with `python scripts/load.py ../data/real/<file>.xlsx`; clear the Data Quality report (unmapped columns, missing sheets, bad quantities). Confirm where full rejections come from (DECISIONS D7) and whether a GRN lists rejected quantities and codes.
+3. Settle definitions with SuperYou and log them: validity window (D5), several GRNs per line (D4), returns after GRN, partial deliveries; set `as_of`.
+4. Baseline: build the four-week manual baseline and run `scripts/reconcile.py`; treat any difference as a bug to explain.
+5. Calibrate risk: set each threshold in `rules.yaml` from the real distribution (lane transit times, buyer shelf-life norms in `min_days_by_buyer`, dispatch lead times); run `scripts/replay_risk.py`; review recall and precision with SuperYou; then set `calibrated: true`.
+6. Confirm the taxonomy: owners mapped to real teams, reasons, buyer rejection codes (the real code list will differ), keyword rules tested on real English, Hindi and shorthand remarks. Remove the synthetic per-buyer override in `rules.yaml`.
+7. Redaction: add real buyer, transporter and warehouse names (taken from the data automatically) and check a sample of redacted remarks by eye.
+8. Accuracy: get SuperYou's reviewed sample in `docs/reviewed_sample_template.csv` format; run `python scripts/accuracy.py --sample <file>`; report per owner and reason with counts; agree any target with SuperYou only after seeing it.
+9. LLM tagger (optional): only after NDA clearance, `pip install anthropic`, run `--dry-run` and have SuperYou inspect the payload; then set `tagging.llm_enabled: true`, set the key variable and run with `--allow-external`.
+10. Reviews survive only until the next reload (G11): export or re-apply reviews before reloading a new month.
+
+**Unfinished or deliberately not built:** no export or import of human reviews across reloads; no per-buyer appointment or remark sources (unknown until the data arrives); no warehouse-system integration (read-only access not yet given); thresholds, taxonomy and code map are placeholders; extra metrics from section 9 (fill rate by value, appointment adherence, PO ageing) not built.
+
+Last updated: 28 November 2026.

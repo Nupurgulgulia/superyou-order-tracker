@@ -10,11 +10,12 @@ WEEK_COL = {"po_date": "week_po", "appointment_date": "week_appointment", "grn_d
 MEASURES = ("raised", "accepted", "pending", "lost")
 
 
-def _where(basis: str, channel=None, warehouse=None, week=None):
+def _where(basis: str, channel=None, warehouse=None, week=None, buyer=None, prefix: str = ""):
     if basis not in WEEK_BASES:
         raise ValueError(f"basis must be one of {WEEK_BASES}")
     clauses, params = [], []
-    for col, val in (("channel", channel), ("warehouse", warehouse), (WEEK_COL[basis], week)):
+    for col, val in (("channel", channel), ("warehouse", warehouse), (WEEK_COL[basis], week), ("buyer", buyer)):
+        col = prefix + col
         if val:
             clauses.append(f"{col} = ?")
             params.append(val)
@@ -33,8 +34,8 @@ def _row(r) -> dict:
     return d
 
 
-def bridge(conn: sqlite3.Connection, basis: str = "po_date", channel=None, warehouse=None, week=None) -> dict:
-    where, params = _where(basis, channel, warehouse, week)
+def bridge(conn: sqlite3.Connection, basis: str = "po_date", channel=None, warehouse=None, week=None, buyer=None) -> dict:
+    where, params = _where(basis, channel, warehouse, week, buyer)
     wk = WEEK_COL[basis]
     totals = _row(conn.execute(_sum_sql(None) + where, params).fetchone())
 
@@ -51,7 +52,7 @@ def bridge(conn: sqlite3.Connection, basis: str = "po_date", channel=None, wareh
     balances = (totals["balances"] and all_rows_balance
                 and all(g["balances"] for g in by_week + by_channel + by_warehouse)
                 and sum(g["raised"] for g in by_week) == totals["raised"])
-    return {"basis": basis, "filters": {"channel": channel, "warehouse": warehouse, "week": week},
+    return {"basis": basis, "filters": {"channel": channel, "warehouse": warehouse, "week": week, "buyer": buyer},
             "totals": totals, "balances": balances,
             "by_week": by_week, "by_channel": by_channel, "by_warehouse": by_warehouse}
 
@@ -73,3 +74,12 @@ def pos_behind(conn: sqlite3.Connection, measure: str, basis: str = "po_date", c
                            "value": r[f"{measure}_paise"], "outcome": r["outcome"], "current_status": r["current_status"],
                            "src_file": r["src_file"], "src_sheet": r["src_sheet"], "src_row": r["src_row"]})
     return sorted(pos.values(), key=lambda p: -p["value"])
+
+
+def value_at_risk(conn: sqlite3.Connection, basis: str = "po_date", channel=None, warehouse=None, week=None, buyer=None) -> dict:
+    """Pending value of open lines with at least one risk flag (each line counted once)."""
+    where, params = _where(basis, channel, warehouse, week, buyer)
+    sql = (f"SELECT COUNT(*), COALESCE(SUM(pending_paise), 0), COUNT(DISTINCT po_id) FROM ledger{where}"
+           f"{' AND ' if where else ' WHERE '}closed = 0 AND po_line_id IN (SELECT po_line_id FROM risk_flag)")
+    n, v, pos = conn.execute(sql, params).fetchone()
+    return {"lines": n, "pos": pos, "value_paise": v}

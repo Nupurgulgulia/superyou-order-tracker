@@ -1,0 +1,349 @@
+{
+  "n": 78,
+  "correct": 49,
+  "accuracy": 0.6282051282051282,
+  "owner_correct": 49,
+  "owner_accuracy": 0.6282051282051282,
+  "reason_correct": 73,
+  "reason_accuracy": 0.9358974358974359,
+  "value_paise": 85510500,
+  "value_correct_paise": 53819000,
+  "rupee_weighted_accuracy": 0.629384695446758,
+  "per_owner": [
+    {
+      "label": "PO or data error",
+      "support": 5,
+      "predicted": 5,
+      "correct": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "SuperYou warehouse",
+      "support": 37,
+      "predicted": 13,
+      "correct": 13,
+      "precision": 1.0,
+      "recall": 0.35135135135135137,
+      "f1": 0.52,
+      "small": false
+    },
+    {
+      "label": "buyer or platform team",
+      "support": 11,
+      "predicted": 11,
+      "correct": 11,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "buyer warehouse",
+      "support": 8,
+      "predicted": 5,
+      "correct": 5,
+      "precision": 1.0,
+      "recall": 0.625,
+      "f1": 0.7692307692307693,
+      "small": false
+    },
+    {
+      "label": "contract manufacturer",
+      "support": 5,
+      "predicted": 3,
+      "correct": 3,
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.7499999999999999,
+      "small": false
+    },
+    {
+      "label": "transporter",
+      "support": 12,
+      "predicted": 16,
+      "correct": 12,
+      "precision": 0.75,
+      "recall": 1.0,
+      "f1": 0.8571428571428571,
+      "small": false
+    },
+    {
+      "label": "unknown",
+      "support": 0,
+      "predicted": 25,
+      "correct": 0,
+      "precision": 0.0,
+      "recall": null,
+      "f1": null,
+      "small": true
+    }
+  ],
+  "per_reason": [
+    {
+      "label": "PO cancelled or expired",
+      "support": 11,
+      "predicted": 13,
+      "correct": 11,
+      "precision": 0.8461538461538461,
+      "recall": 1.0,
+      "f1": 0.9166666666666666,
+      "small": false
+    },
+    {
+      "label": "damage",
+      "support": 13,
+      "predicted": 13,
+      "correct": 13,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "expiry or shelf life",
+      "support": 7,
+      "predicted": 7,
+      "correct": 7,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "label barcode or document error",
+      "support": 8,
+      "predicted": 8,
+      "correct": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "missed or changed appointment",
+      "support": 2,
+      "predicted": 3,
+      "correct": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "small": true
+    },
+    {
+      "label": "quantity mismatch",
+      "support": 5,
+      "predicted": 5,
+      "correct": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "short stock or under-supply",
+      "support": 32,
+      "predicted": 29,
+      "correct": 29,
+      "precision": 1.0,
+      "recall": 0.90625,
+      "f1": 0.9508196721311475,
+      "small": false
+    }
+  ],
+  "confusion_owner": {
+    "labels": [
+      "PO or data error",
+      "SuperYou warehouse",
+      "buyer or platform team",
+      "buyer warehouse",
+      "contract manufacturer",
+      "transporter",
+      "unknown"
+    ],
+    "matrix": [
+      [
+        5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        13,
+        0,
+        0,
+        0,
+        3,
+        21
+      ],
+      [
+        0,
+        0,
+        11,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        5,
+        0,
+        1,
+        2
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        3,
+        0,
+        2
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        12,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    ]
+  },
+  "confusion_reason": {
+    "labels": [
+      "PO cancelled or expired",
+      "damage",
+      "expiry or shelf life",
+      "label barcode or document error",
+      "missed or changed appointment",
+      "quantity mismatch",
+      "short stock or under-supply"
+    ],
+    "matrix": [
+      [
+        11,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        13,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        7,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0
+      ],
+      [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        5,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        3,
+        0,
+        29
+      ]
+    ]
+  },
+  "by_method": [
+    {
+      "method": "keyword",
+      "n": 9,
+      "correct": 6,
+      "accuracy": 0.6666666666666666,
+      "small": false
+    },
+    {
+      "method": "structured",
+      "n": 69,
+      "correct": 43,
+      "accuracy": 0.6231884057971014,
+      "small": false
+    }
+  ],
+  "warnings": [
+    "Accuracy measured on synthetic data with invented remarks. This is not evidence of real accuracy.",
+    "Reason 'missed or changed appointment' has 2 example(s) in the sample (fewer than 5).",
+    "3 sample row(s) match no current loss component (for example lines still open) and were skipped."
+  ],
+  "available": true,
+  "source": "synthetic gold labels (hard remarks)",
+  "sample_rows": 81,
+  "unmatched_sample_rows": 3,
+  "components": 78,
+  "lost_paise": 85510500,
+  "coverage": {
+    "count": 53,
+    "value_paise": 58127000,
+    "share_of_value": 0.6797644733687676,
+    "definition": "share of lost rupees whose tag has a known owner AND a known reason"
+  },
+  "review_rate": {
+    "count": 28,
+    "share_of_count": 0.358974358974359,
+    "value_paise": 36407500,
+    "share_of_value": 0.42576642634530265
+  },
+  "synthetic": true,
+  "remarks_mode": "hard"
+}

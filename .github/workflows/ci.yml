@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Unit tests
+        run: python -m pytest -q
+      - name: Load synthetic data
+        run: python scripts/load.py --synthetic
+      - name: Independent reconciliation (fails on any difference)
+        run: python scripts/reconcile.py
+      - name: Risk replay (synthetic, not evidence of real performance)
+        run: python scripts/replay_risk.py
+      - name: Accuracy report (synthetic gold labels)
+        run: python scripts/accuracy.py
+      - name: LLM tagger stays disabled (must fail without --allow-external)
+        run: |
+          if python scripts/tag.py --tagger llm; then echo "LLM tagger ran without being enabled"; exit 1; fi
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

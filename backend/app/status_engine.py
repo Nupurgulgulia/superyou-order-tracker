@@ -102,6 +102,7 @@ class LineFacts:
     grns: list[Grn] = field(default_factory=list)
     rejections: list[Rejection] = field(default_factory=list)
     src: dict = field(default_factory=dict)  # sheet/row hints per stage
+    batch_expiry: date | datetime | str | None = None  # earliest batch expiry; known once packed
 
 
 @dataclass
@@ -192,7 +193,9 @@ def evaluate(f: LineFacts, as_of: date) -> LineResult:
     close_reason, close_date = None, None
     if grns:
         close_reason, close_date = CLOSE_GRN, max(_d(g.grn_date) for g in grns)
-    elif f.is_cancelled or (cancelled_on and cancelled_on <= as_of):
+    # A cancellation date gates the status flag, so replaying an earlier
+    # as-of date never sees a cancellation that had not happened yet.
+    elif (f.is_cancelled and cancelled_on is None) or (cancelled_on and cancelled_on <= as_of):
         close_reason = CLOSE_CANCELLED
         close_date = cancelled_on if cancelled_on and cancelled_on <= as_of else _d(f.po_date)
         add(CANCELLED, close_date, sheet=s.get("purchase_order", (None, None))[0], row=s.get("purchase_order", (None, None))[1])

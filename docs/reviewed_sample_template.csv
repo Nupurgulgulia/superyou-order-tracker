@@ -1,0 +1,3 @@
+component_id,po_line_id,kind,owner,reason,reviewer,reviewed_on,note
+PO-123|SKU-01#refused,PO-123|SKU-01,refused,transporter,damage,Reviewer name,2027-01-15,Cartons crushed in transit per photo
+PO-124|SKU-07#not_supplied,PO-124|SKU-07,not_supplied,SuperYou warehouse,short stock or under-supply,Reviewer name,2027-01-15,

@@ -34,6 +34,8 @@ Chosen to stay clearly apart from the red-orange brand primary, so "lost" never 
 
 The chart uses the same tokens (accepted green, pending blue, lost plum). The "Synthetic demo data" badge uses the at-risk pair.
 
+Task 2 adds no new colours. "On track" uses the on-track pair with a → glyph. "At risk (late)" and "At risk (short)" use the at-risk pair with a ⚠ glyph and their full text label. The Cause Pareto bars use the lost token and the cumulative line uses ink. Confusion-matrix cells use on-track for correct and lost for errors, with the counts always shown as numbers.
+
 ## Typography
 
 - **On superyou.in:** computed styles and CSS variables (`--font-heading-family`, `--font-body-family`) use **Helvetica Now Variable / Helvetica Now Display** at weights 400 to 800. Helvetica Now is a commercial Monotype family; it is not available to us under a web licence, so it is **not** used.

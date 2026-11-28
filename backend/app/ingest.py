@@ -39,6 +39,7 @@ class ParsedWorkbook:
     synthetic_as_of: str | None
     tables: dict[str, list[dict[str, Any]]]
     issues: list[Issue] = field(default_factory=list)
+    synthetic_info: dict = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- coercion
@@ -115,7 +116,7 @@ def read_workbook(path: Path | str, mapping: dict | None = None) -> ParsedWorkbo
     mapping = mapping or config.mapping()
     raw = pd.read_excel(path, sheet_name=None, dtype=object, engine="openpyxl")
     marker = mapping.get("synthetic_marker_sheet", "_SYNTHETIC")
-    synthetic, synthetic_as_of = False, None
+    synthetic, synthetic_as_of, kv = False, None, {}
     if marker in raw:
         kv = {str(r["key"]): str(r["value"]) for _, r in raw[marker].iterrows()}
         synthetic = kv.get("synthetic", "").lower() == "true"
@@ -156,7 +157,7 @@ def read_workbook(path: Path | str, mapping: dict | None = None) -> ParsedWorkbo
     for s in raw:
         if s not in known_sheets:
             issues.append(Issue(INFO, "unmapped_sheet", f"Sheet '{s}' is not in mapping.yaml.", "Sheet ignored.", s))
-    return ParsedWorkbook(path.name, synthetic, synthetic_as_of, tables, issues)
+    return ParsedWorkbook(path.name, synthetic, synthetic_as_of, tables, issues, kv)
 
 
 # ---------------------------------------------------------------- validation

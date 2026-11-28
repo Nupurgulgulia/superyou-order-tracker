@@ -33,6 +33,25 @@ def rules() -> dict[str, Any]:
     return _load("rules.yaml")
 
 
+def taxonomy() -> dict[str, Any]:
+    return _load("taxonomy.yaml")
+
+
+def read_only_demo() -> bool:
+    """SUPERYOU_READ_ONLY_DEMO=1 (environment) overrides settings.yaml."""
+    env = os.environ.get("SUPERYOU_READ_ONLY_DEMO")
+    if env is not None:
+        return env.strip().lower() in ("1", "true", "yes")
+    return bool(settings().get("read_only_demo", False))
+
+
+def tagging() -> dict[str, Any]:
+    t = {"confidence_threshold": 0.7, "llm_enabled": False, "llm_provider": "anthropic",
+         "llm_model": "claude-opus-5-5", "llm_api_key_env": "ANTHROPIC_API_KEY", "prompt_version": "v1"}
+    t.update(settings().get("tagging") or {})
+    return t
+
+
 def database_path() -> Path:
     """SUPERYOU_DB (environment variable) overrides settings.yaml; used by tests."""
     override = os.environ.get("SUPERYOU_DB")

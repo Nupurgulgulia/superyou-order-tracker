@@ -1,0 +1,34 @@
+{
+  "as_of": "2026-11-27",
+  "days_replayed": 33,
+  "synthetic": true,
+  "lines_scored": 395,
+  "ended_late_or_short": 105,
+  "flagged_in_time": 130,
+  "true_positives": 64,
+  "recall": 0.6095238095238096,
+  "precision": 0.49230769230769234,
+  "median_lead_days": 2.0,
+  "rupees_flagged_paise": 313440000,
+  "rupees_later_lost_paise": 85510500,
+  "rupees_lost_on_flagged_lines_paise": 52993500,
+  "by_rule": {
+    "not_dispatched_late": {
+      "flagged": 85,
+      "true_positive": 21
+    },
+    "shelf_life_below_minimum": {
+      "flagged": 10,
+      "true_positive": 8
+    },
+    "short_reserved_or_packed": {
+      "flagged": 26,
+      "true_positive": 26
+    },
+    "appointment_moved_or_missed": {
+      "flagged": 16,
+      "true_positive": 16
+    }
+  },
+  "calibrated": false
+}

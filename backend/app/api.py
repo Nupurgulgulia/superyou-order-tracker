@@ -1,18 +1,25 @@
-"""FastAPI app. Read-only over the tracker database; never writes to any
-source system. Money is returned in integer paise; the UI formats rupees."""
+"""FastAPI app. Read-only over source data; never writes to any source system.
+The only writes are review decisions on the tracker's own tables, and those
+are disabled on the hosted demo. Money is integer paise; the UI formats rupees."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
+from . import accuracy as acc
 from . import bridge as bridge_mod
-from . import config, db
+from . import cause as cause_mod
+from . import config, db, risk_rules
+from .components import KIND_LABEL
 from .status_engine import MAIN_PATH
+from .tagger import owners, reasons
 
-app = FastAPI(title="SuperYou Order Visibility and Lost-Value Tracker", version="0.1.0")
+app = FastAPI(title="SuperYou Order Visibility and Lost-Value Tracker", version="0.2.0")
+DEPLOY_DIR = Path(__file__).resolve().parents[2] / "deploy"
 
 
 def conn():
@@ -46,14 +53,22 @@ def meta():
         "bases": list(config.WEEK_BASES),
         "channels": [r[0] for r in c.execute("SELECT DISTINCT channel FROM ledger ORDER BY 1")],
         "warehouses": [r[0] for r in c.execute("SELECT DISTINCT warehouse FROM ledger ORDER BY 1")],
+        "buyers": [r[0] for r in c.execute("SELECT DISTINCT buyer FROM ledger WHERE buyer IS NOT NULL ORDER BY 1")],
         "weeks": weeks,
         "dq_counts": {r[0]: r[1] for r in c.execute("SELECT severity, COUNT(*) FROM dq_issue GROUP BY 1")},
+        "read_only": config.read_only_demo(),
+        "risk_calibrated": risk_rules.is_calibrated(),
+        "taxonomy_status": config.taxonomy().get("status", "PROPOSAL"),
+        "llm_enabled": bool(config.tagging().get("llm_enabled")),
     }
 
 
 @app.get("/api/bridge")
 def get_bridge(basis: str | None = None, channel: str | None = None, warehouse: str | None = None, week: str | None = None):
-    return bridge_mod.bridge(conn(), basis_or_default(basis), channel, warehouse, week)
+    c, b = conn(), basis_or_default(basis)
+    out = bridge_mod.bridge(c, b, channel, warehouse, week)
+    out["value_at_risk"] = bridge_mod.value_at_risk(c, b, channel, warehouse, week)
+    return out
 
 
 @app.get("/api/bridge/pos")
@@ -70,7 +85,8 @@ def search_pos(q: str = "", limit: int = 50):
     rows = c.execute(
         """SELECT po_id, MAX(buyer) buyer, MAX(channel) channel, MAX(warehouse) warehouse, MAX(po_date) po_date,
                   SUM(raised_paise) raised, SUM(accepted_paise) accepted, SUM(pending_paise) pending, SUM(lost_paise) lost,
-                  COUNT(*) lines, SUM(closed) closed_lines
+                  COUNT(*) lines, SUM(closed) closed_lines,
+                  SUM(CASE WHEN po_line_id IN (SELECT po_line_id FROM risk_flag) THEN 1 ELSE 0 END) flagged_lines
            FROM ledger WHERE po_id LIKE ? OR buyer LIKE ? OR sku LIKE ?
            GROUP BY po_id ORDER BY po_date DESC, po_id DESC LIMIT ?""", (like, like, like, limit)).fetchall()
     return [dict(r) | {"outcome": po_outcome(dict(r))} for r in rows]
@@ -84,6 +100,22 @@ def po_outcome(p: dict) -> str:
     return "accepted" if p["lost"] <= 0 else "partly accepted"
 
 
+def flags_by_line(c, po_id: str | None = None) -> dict[str, list[dict]]:
+    sql = "SELECT f.* FROM risk_flag f" + (" JOIN ledger l USING (po_line_id) WHERE l.po_id = ?" if po_id else "")
+    out: dict[str, list[dict]] = {}
+    for r in c.execute(sql + " ORDER BY f.severity DESC, f.id", (po_id,) if po_id else ()):
+        out.setdefault(r["po_line_id"], []).append(dict(r))
+    return out
+
+
+def status_label(line: dict, flags: list[dict]) -> str:
+    if line["closed"]:
+        return line["outcome"]
+    if not flags:
+        return risk_rules.ON_TRACK
+    return risk_rules.LABEL_TO_STATUS[flags[0]["label"]]
+
+
 @app.get("/api/pos/{po_id}")
 def get_po(po_id: str):
     c = conn()
@@ -93,11 +125,19 @@ def get_po(po_id: str):
     lines = [dict(r) for r in c.execute("SELECT * FROM ledger WHERE po_id = ? ORDER BY sku", (po_id,))]
     events = [dict(r) for r in c.execute(
         "SELECT e.* FROM status_event e JOIN ledger l ON l.po_line_id = e.po_line_id WHERE l.po_id = ? ORDER BY e.timestamp, e.id", (po_id,))]
+    flags = flags_by_line(c, po_id)
+    comps: dict[str, list] = {}
+    for r in c.execute("SELECT c.*, t.owner, t.reason, t.status, t.evidence_text, t.method, t.tagger FROM loss_component c "
+                       "JOIN ledger l USING (po_line_id) LEFT JOIN loss_tag t USING (component_id) WHERE l.po_id = ?", (po_id,)):
+        comps.setdefault(r["po_line_id"], []).append(dict(r) | {"kind_label": KIND_LABEL.get(r["kind"], r["kind"])})
     by_line: dict[str, list] = {}
     for e in events:
         by_line.setdefault(e["po_line_id"], []).append(e)
     for l in lines:
         l["events"] = by_line.get(l["po_line_id"], [])
+        l["flags"] = flags.get(l["po_line_id"], [])
+        l["status_label"] = status_label(l, l["flags"])
+        l["loss_components"] = comps.get(l["po_line_id"], [])
 
     # PO-level status path: for each main stage, the latest date reached and
     # the quantity / value summed over lines that reached it.
@@ -121,13 +161,105 @@ def get_po(po_id: str):
     totals = {m: sum(l[f"{m}_paise"] for l in lines) for m in bridge_mod.MEASURES}
     summary = {"raised": totals["raised"], "accepted": totals["accepted"], "pending": totals["pending"], "lost": totals["lost"],
                "lines": len(lines), "closed_lines": sum(l["closed"] for l in lines)}
+    all_flags = [f for l in lines for f in l["flags"]]
     return {
         "header": dict(h), "lines": lines, "stages": stages, "side_events": side,
         "appointments": appts, "shipments": shipments, "remarks": remarks,
         "totals": totals, "balances": totals["raised"] == totals["accepted"] + totals["pending"] + totals["lost"],
         "outcome": po_outcome(summary),
+        "risk": {"flags": all_flags, "value_at_risk_paise": sum(l["pending_paise"] for l in lines if l["flags"]),
+                 "calibrated": risk_rules.is_calibrated()},
         "dq_issues": [dict(r) for r in c.execute("SELECT * FROM dq_issue WHERE po_id = ?", (po_id,))],
     }
+
+
+@app.get("/api/risk")
+def get_risk(basis: str | None = None, channel: str | None = None, warehouse: str | None = None, week: str | None = None,
+             buyer: str | None = None, rule: str | None = None, label: str | None = None):
+    """At-risk worklist: open lines with flags, sorted by value then days to appointment."""
+    c, b = conn(), basis_or_default(basis)
+    where, params = bridge_mod._where(b, channel, warehouse, week, buyer)
+    rows = [dict(r) for r in c.execute(f"SELECT * FROM ledger{where}{' AND ' if where else ' WHERE '}closed = 0", params)]
+    flags = flags_by_line(c)
+    items = []
+    for l in rows:
+        fl = flags.get(l["po_line_id"], [])
+        if rule:
+            fl = fl if any(f["rule_id"] == rule for f in fl) else []
+        if label:
+            fl = fl if any(f["label"] == label for f in fl) else []
+        if not fl:
+            continue
+        items.append({"po_line_id": l["po_line_id"], "po_id": l["po_id"], "sku": l["sku"], "sku_name": l["sku_name"],
+                      "buyer": l["buyer"], "channel": l["channel"], "warehouse": l["warehouse"],
+                      "appointment_date": l["appointment_date"], "days_to_appointment": fl[0]["days_to_appointment"],
+                      "value_at_risk_paise": l["pending_paise"], "status_label": status_label(l, fl), "flags": fl,
+                      "src_file": l["src_file"], "src_sheet": l["src_sheet"], "src_row": l["src_row"]})
+    big = 10 ** 6
+    items.sort(key=lambda i: (-i["value_at_risk_paise"], i["days_to_appointment"] if i["days_to_appointment"] is not None else big))
+    rules_cfg = risk_rules.load_rules()
+    return {"items": items, "value_at_risk_paise": sum(i["value_at_risk_paise"] for i in items), "lines": len(items),
+            "pos": len({i["po_id"] for i in items}), "calibrated": risk_rules.is_calibrated(),
+            "rules": [{"id": k, "label": v["label"], "description": v.get("description", ""), "severity": v.get("severity", 1),
+                       "thresholds": {kk: vv for kk, vv in v.items() if kk not in ("id", "label", "description", "severity", "enabled")}}
+                      for k, v in rules_cfg.items()],
+            "skipped": [dict(r) for r in c.execute("SELECT rule_id, message, COUNT(*) AS lines FROM risk_log GROUP BY 1, 2")]}
+
+
+@app.get("/api/taxonomy")
+def get_taxonomy():
+    return {"owners": owners(), "reasons": reasons(), "status": config.taxonomy().get("status", "PROPOSAL"), "kinds": KIND_LABEL}
+
+
+@app.get("/api/cause")
+def get_cause(basis: str | None = None, channel: str | None = None, warehouse: str | None = None, week: str | None = None,
+              buyer: str | None = None):
+    return cause_mod.summary(conn(), basis_or_default(basis), channel, warehouse, week, buyer)
+
+
+@app.get("/api/cause/components")
+def get_cause_components(basis: str | None = None, channel: str | None = None, warehouse: str | None = None,
+                         week: str | None = None, buyer: str | None = None, owner: str | None = None,
+                         reason: str | None = None, kind: str | None = None):
+    return cause_mod.components(conn(), basis_or_default(basis), channel, warehouse, week, buyer, owner, reason, kind)
+
+
+@app.get("/api/review-queue")
+def get_review_queue(status: str = "needs_review", owner: str | None = None, reason: str | None = None, kind: str | None = None):
+    return cause_mod.review_queue(conn(), status, owner, reason, kind)
+
+
+class ReviewBody(BaseModel):
+    action: str
+    owner: str | None = None
+    reason: str | None = None
+    note: str | None = None
+
+
+@app.post("/api/tags/{tag_id}/review")
+def post_review(tag_id: int, body: ReviewBody):
+    if config.read_only_demo():
+        raise HTTPException(403, "Review is disabled on the hosted demo")
+    try:
+        return cause_mod.review(conn(), tag_id, body.action, body.owner, body.reason, body.note)
+    except cause_mod.ReviewError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/accuracy")
+def get_accuracy():
+    """Accuracy against the reviewed sample (settings.yaml accuracy_sample).
+    The sample is read only for this report, never loaded into tables. The
+    hosted demo serves a report precomputed at build time."""
+    c = conn()
+    path = (config.BACKEND_DIR / config.settings().get("accuracy_sample", "")).resolve()
+    if path.is_file():
+        return acc.report(c, acc.load_sample(path), path.name)
+    bundled = DEPLOY_DIR / "accuracy_report.json"
+    if bundled.is_file():
+        return json.loads(bundled.read_text(encoding="utf-8")) | {"precomputed": True}
+    return {"available": False, "message": "No reviewed sample found. Put SuperYou's reviewed sample at the path in "
+                                           "settings.yaml accuracy_sample (format: docs/reviewed_sample_template.csv)."}
 
 
 @app.get("/api/data-quality")
@@ -140,6 +272,8 @@ def data_quality():
 # Serve the built frontend when present (one-command run).
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if DIST.exists():
+    from fastapi.staticfiles import StaticFiles
+
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)

@@ -15,3 +15,28 @@ default_validity_days: 10
 
 # Path to the SQLite database (relative to backend/).
 database: ../data/tracker.db
+
+# When true, review (POST) routes are disabled. The hosted demo turns this on
+# with the SUPERYOU_READ_ONLY_DEMO=1 environment variable; local runs allow review.
+read_only_demo: false
+
+tagging:
+  # Taggers run Structured -> Keyword -> LLM, stopping at the first result at
+  # or above this confidence. Below it, the best attempt goes to review.
+  confidence_threshold: 0.7
+
+  # The LLM tagger is OFF. It runs only if ALL three hold:
+  #   1. llm_enabled: true here,
+  #   2. the API key environment variable below is set,
+  #   3. scripts/tag.py is started with --allow-external.
+  # Confirm what the NDA allows before turning it on.
+  llm_enabled: false
+  llm_provider: anthropic           # provider-agnostic adapter; "anthropic" is the one shipped
+  llm_model: claude-opus-5-5
+  llm_api_key_env: ANTHROPIC_API_KEY
+  prompt_version: v1
+
+# Reviewed sample used by the accuracy report (relative to backend/).
+# For synthetic data this is the generator's gold-label CSV. The app reads it
+# only to compute accuracy; it is never loaded into the tracker's tables.
+accuracy_sample: ../data/synthetic/synthetic_orders_gold.csv

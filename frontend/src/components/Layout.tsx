@@ -5,6 +5,8 @@ import { date } from "../format";
 const NAV = [
   { href: "#/week", label: "Week", match: "week" },
   { href: "#/order", label: "Order", match: "order" },
+  { href: "#/risk", label: "At risk", match: "risk" },
+  { href: "#/cause", label: "Cause", match: "cause" },
   { href: "#/quality", label: "Data quality", match: "quality" },
 ];
 

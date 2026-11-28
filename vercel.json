@@ -6,7 +6,7 @@
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
-      "includeFiles": "{backend/app/**,backend/config/**,deploy/synthetic_demo.db}",
+      "includeFiles": "{backend/app/**,backend/config/**,deploy/synthetic_demo.db,deploy/accuracy_report.json,deploy/risk_replay.json}",
       "maxDuration": 30
     }
   },

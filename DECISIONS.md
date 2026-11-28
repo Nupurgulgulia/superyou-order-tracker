@@ -34,7 +34,8 @@ Defaults chosen where the brief left something open. Each is a **[PROPOSAL]** to
 | S3 | "In transit" is dated by the shipment's dispatch timestamp (falls back to fulfilment dispatch date). "Unloaded" is the shipment's delivered timestamp. |
 | S4 | Quantities from several fulfilment rows for one line are summed; the earliest date is used for the stage. |
 | S5 | "Part rejected" is emitted when a GRN carries a rejected quantity; "Fully rejected" when a rejection record exists and no GRN does. |
-| S6 | Outcome labels: pending (open), accepted (closed, nothing lost), partly accepted (closed, some accepted, some lost), lost (closed, nothing accepted). Risk labels (on track / at risk) come in Task 2. |
+| S6 | Outcome labels: pending (open), accepted (closed, nothing lost), partly accepted (closed, some accepted, some lost), lost (closed, nothing accepted). Open lines also carry a risk status: on track, at risk (late) or at risk (short). See R1 to R10. |
+| S7 | **Fix (Task 2):** a PO header status "Cancelled" now closes a line only from its cancellation date when one is given. Before this, replaying an earlier as-of date would see a cancellation that had not happened yet. Results at the dataset's as-of date are unchanged (reconcile passes). |
 
 ## Dimensions
 
@@ -65,6 +66,49 @@ Defaults chosen where the brief left something open. Each is a **[PROPOSAL]** to
 | T6 | Tailwind 3 (JS config) rather than 4, so the theme can map one-to-one onto `brand.css` variables. Recharts for charts. Hash routing, no router library. | Fewer moving parts. |
 
 | T7 | **Vercel deployment = synthetic demo only.** Static React build plus a Python function (`api/index.py`) that reads a prebuilt, committed `deploy/synthetic_demo.db`, copied to `/tmp` on cold start. Only the function's runtime dependencies go in the root `requirements.txt` (FastAPI, PyYAML). The repo and the site are public, at the user's choice (28 Nov 2026). | Keeps the NDA line clear: real data stays local. A read-only database avoids needing persistent storage. |
+
+## Risk rules (Task 2)
+
+| # | Decision | Why |
+|---|---|---|
+| R1 | Six rules in `config/rules.yaml`. **Every threshold is a placeholder** (`calibrated: false`): not dispatched within 2 days of the appointment; reserved or packed below ordered; transit above the lane's p90 (needs 5 or more past deliveries on that lane); rescheduled once or more, or appointment passed with no unloading; shelf life at delivery below 60 days (per-buyer override); validity ending within 2 days with no GRN. The UI and docs say "default, not calibrated". | Brief; thresholds come from real data. |
+| R2 | Only open (pending) lines can be flagged. Closed lines show outcome labels only. | Brief. |
+| R3 | Each rule is a pure function over facts known as of a date, reusing the status engine's rule that later-dated facts are ignored. A test re-implements "strip future facts" independently and checks flags are identical. | No hindsight in replay. |
+| R4 | Flag value = the line's pending value (never more). "Value at risk today" counts each flagged line once. | Avoids double counting when a line has several flags. |
+| R5 | A line with several flags shows the most severe (severity in `rules.yaml`, ties by rule order) and lists all. Severity: not dispatched, short and shelf life = 3; transit and appointment moved = 2; validity = 1. | Short or unshippable stock and missed dispatch are hardest to recover. |
+| R6 | Lane = SuperYou warehouse to buyer DC. Transit samples are one per PO (not per line), from deliveries known as of the date. p-th percentile uses nearest rank. | Lines of one PO travel together. |
+| R7 | Shelf life is checked only once a batch is known (packed or dispatched). Packed with no expiry, or no appointment and no requested date, is skipped and logged in `risk_log`. Expected delivery = latest appointment date, else requested delivery date. | Logged, never silent. |
+| R8 | "Days to appointment" uses the latest known appointment date. | The latest slot is the operative one. |
+| R9 | **Replay definition.** A closed line *ended late or short* if it closed with lost value above zero, or was unloaded after its **first** booked appointment date, or its appointment passed and it was never unloaded. It was *warned in time* if flagged on a day at least 1 day before the reference date: the first booked appointment date, or the PO validity date if none was ever booked. Lines still open are not scored. Recall, precision, median lead time (days) and rupees flagged vs later lost are reported, with "synthetic data: not evidence of real performance". | Brief asks for this definition to be logged. |
+| R10 | The At risk worklist sorts by value at risk (largest first), then days to appointment (soonest first). | Brief. |
+
+## Loss components and tagging (Task 2)
+
+| # | Decision | Why |
+|---|---|---|
+| G1 | **Components.** For each closed line with lost value above zero, in order and each capped at what is left: (a) if the line was cancelled or expired with nothing dispatched, the whole lost value is *cancelled or expired before dispatch*; otherwise (b) *not supplied* = (ordered - dispatched) x price, **only when the dispatched quantity is known**; (c) *refused at buyer* = rejected quantity x price with the buyer's code(s); (d) *unexplained residual* = the rest. Unknown dispatch therefore lands in residual, not in "not supplied". Components never go negative and always sum to the line's lost value; tests check per line and against the bridge by week, channel and warehouse for all three week bases. | The brief lists "not supplied" first, which would swallow every cancelled line; making the cancelled/expired case explicit keeps the cause visible. |
+| G2 | Over-accepted lines (lost value below zero) get no components and are reported as `over_accepted` in Data Quality. | Brief. |
+| G3 | One refused component per line; if a line had several rejection codes they are joined with "+". Component id = `<po_line_id>#<kind>`, so a reviewed sample can name components without database ids. | Simple, stable ids. |
+| G4 | Taxonomy, code map and keyword rules live in `config/taxonomy.yaml`, all marked **PROPOSAL**. NEAR_EXPIRY and SHELF_LIFE map to buyer warehouse unless the batch had less shelf life at delivery than the buyer minimum, then to SuperYou warehouse. | Brief. |
+| G5 | Taggers never see rupee values (TagInput has no value field; a test asserts the payload keys). Rupee values in `loss_tag.lost_paise` are copied from the component by the pipeline, not by a tagger. | Brief. |
+| G6 | Pipeline Structured → Keyword → LLM, stop at the first result at or above `tagging.confidence_threshold` (0.7). Otherwise store the best attempt with `needs_review = 1`. `scripts/tag.py --tagger X` names the **last** tagger in the chain. Loading data runs Structured + Keyword automatically. | One tag per component; offline by default. |
+| G7 | Keyword rules apply only to the component kinds listed in the rule (for example damage rules are not used for "not supplied"). A match is ignored when a negation word is within 3 words before it. Uncertainty words multiply confidence by 0.6. Remarks pointing at two different causes cap confidence at 0.6, so the tag goes to review. | Precision over recall; uncertain tags go to humans. |
+| G8 | Remarks used for a component: those naming its SKU, plus PO-level remarks naming no SKU. Remarks naming a different SKU of the same PO are left out. | Remarks are keyed by PO in the source. |
+| G9 | All remark text is redacted (`app/redact.py`) before **any** tagger sees it, not only the LLM, so offline and LLM taggers see the same text. Regex redaction is not perfect (documented in the module and README). | Safety layer; consistent evidence. |
+| G10 | **LLM tagger.** Provider-agnostic `LLMClient` interface; the shipped provider uses the official `anthropic` Python SDK (optional dependency, imported only when enabled), model `claude-opus-5-5` by default (configurable), low effort, JSON-schema structured output and server-side refusal fallback. It runs only if `tagging.llm_enabled: true` **and** the API key variable is set **and** `--allow-external` is given; otherwise it raises and sends nothing. Output is re-validated locally; evidence that is not a verbatim substring of a sent remark sends the tag to review. Model name and prompt version are stored on every LLM tag. `--dry-run` prints the exact payload and writes nothing. | Brief; data is under NDA. |
+| G11 | Re-tagging deletes and replaces only `rule` and `ai` tags; a component with a `human` tag is skipped. **Reloading a workbook clears all tables, including human reviews** (one dataset at a time, I4). Export reviews before reloading. | Re-tagging must never overwrite people; a reload is a different dataset. |
+
+## Review and accuracy (Task 2)
+
+| # | Decision | Why |
+|---|---|---|
+| V1 | A human decision (confirm, change, mark unknown) sets `method = 'human'`, `status = 'reviewed'`, keeps the original `tagger` (so accuracy by method can still say which tagger proposed it) and writes a `tag_audit` row with old and new values. | Brief; auditability. |
+| V2 | Review progress = reviewed items among all tags that ever needed review ("12 of 40 reviewed"). "Rupees waiting" = component value still in status `needs_review`. | Matches the brief's counter. |
+| V3 | `read_only_demo` in `settings.yaml` (default false), overridden by `SUPERYOU_READ_ONLY_DEMO`. The Vercel entry point sets it to 1, so POST routes return 403 and the UI shows "Review is disabled on the hosted demo". | Brief. |
+| V4 | Gold labels: the generator writes `<workbook>_gold.csv` next to the workbook (in git-ignored `data/`). Only the accuracy code reads it; it is never a workbook sheet or a table. The hosted demo ships a precomputed `deploy/accuracy_report.json` instead. | Brief. |
+| V5 | `--hard-remarks` adds paraphrases, typos, Hinglish, two-cause remarks, no-information remarks, misleading remarks, remarks without an SKU prefix, and some DAMAGED rejections whose true owner is the buyer's DC. Remark text uses its own random stream so order data stays stable. The default templated remarks echo their cause and are too easy; the report says so. The hosted demo uses hard remarks. | Honest measurement. |
+| V6 | Overall accuracy = owner AND reason both right. Coverage = share of lost rupees whose tag has a known owner AND a known reason. Review rate = share of components with `needs_review = 1`. Counts are shown beside every percentage; classes with fewer than 5 examples are flagged. | Brief. |
+| V7 | **No tuning to gold labels.** First measured run (seed 7): templated remarks 96.2% (75 of 78), hard remarks 62.8% (49 of 78). No taxonomy or tagger change was made after seeing these numbers. One redaction bug (Delhi-style vehicle numbers such as `DL-1C-AB-1234` were missed) was found by a unit test and fixed; it does not affect accuracy. | Brief: log any tuning. |
 
 ## Synthetic data
 

@@ -15,8 +15,11 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 _src = ROOT / "deploy" / "synthetic_demo.db"
 _dst = Path(tempfile.gettempdir()) / "synthetic_demo.db"  # /tmp on Vercel
-if not _dst.exists():
+# Copy when missing or stale (a leftover copy from an older build must never be served).
+if not _dst.exists() or _dst.stat().st_size != _src.stat().st_size or _dst.stat().st_mtime < _src.stat().st_mtime:
     shutil.copyfile(_src, _dst)
 os.environ["SUPERYOU_DB"] = str(_dst)
+# The hosted demo is read-only: review (POST) routes are disabled.
+os.environ.setdefault("SUPERYOU_READ_ONLY_DEMO", "1")
 
 from app.api import app  # noqa: E402,F401

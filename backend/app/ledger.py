@@ -95,9 +95,20 @@ def build_line_facts(t: dict[str, list[dict]], default_validity_days: int) -> di
             rejections=[Rejection(r["rejected_date"], r.get("qty_rejected") or 0, r["src_sheet"], r["src_row"])
                         for r in rej.get(key, []) if r.get("rejected_date")],
             src=src,
+            batch_expiry=first_date(fr, "expiry"),
         )
         warehouse = next((r["source_warehouse"] for r in fr if r.get("source_warehouse")), None) or h.get("source_warehouse") or "Unknown"
         out[l["po_line_id"]] = (l, h, facts, warehouse)
+    return out
+
+
+def load_tables(conn: sqlite3.Connection) -> dict[str, list[dict]]:
+    """Read the stored source rows back in the shape validate() produces, so
+    facts can be rebuilt (for example to replay risk flags as of past dates)."""
+    out = {}
+    for table, cols in SOURCE_COLUMNS.items():
+        rows = conn.execute(f"SELECT {', '.join(cols + TRACE)} FROM {table}").fetchall()
+        out[table] = [dict(zip(cols + TRACE, r)) for r in rows]
     return out
 
 
@@ -149,6 +160,17 @@ def load_workbook(path: Path | str, conn: sqlite3.Connection | None = None, as_o
         "po_count": str(len(tables["purchase_order"])),
         "line_count": str(len(ledger_rows)),
     }
+    if wb.synthetic and wb.synthetic_info.get("remarks_mode"):
+        meta["remarks_mode"] = wb.synthetic_info["remarks_mode"]
     conn.executemany("INSERT INTO dataset_meta VALUES (?, ?)", list(meta.items()))
+
+    # Derived data (never edits ledger values): risk flags as of the as-of date.
+    from . import risk_rules
+    risk_rules.store(conn, risk_rules.evaluate_all(risk_rules.contexts_from_facts(facts), as_of_d), as_of_d)
+    # Loss components (deterministic) and offline tags (structured + keyword).
+    from . import components, tagging
+    components.build(conn, wb.source_file)
+    conn.commit()
+    tagging.run(conn, "keyword")
     conn.commit()
     return {**meta, "issues": len(wb.issues)}

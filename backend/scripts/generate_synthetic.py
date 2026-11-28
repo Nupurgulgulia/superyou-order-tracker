@@ -5,7 +5,12 @@ are invented placeholders, named "Synthetic ..." so they cannot be mistaken
 for real records. The workbook carries a _SYNTHETIC marker sheet, which the
 loader uses to show the "Synthetic demo data" badge.
 
-Usage:  python scripts/generate_synthetic.py [--out PATH] [--seed N] [--clean]
+Usage:  python scripts/generate_synthetic.py [--out PATH] [--seed N] [--clean] [--hard-remarks]
+
+Also writes <workbook>_gold.csv with the true owner and reason of every loss
+component. Only scripts/accuracy.py (and the accuracy endpoint) read it; the
+app never loads it into its tables. Default remarks are templated and echo
+their cause, so they are too easy; --hard-remarks makes them realistic.
 """
 from __future__ import annotations
 
@@ -41,20 +46,62 @@ SKUS = [(f"SYN-SKU-{i:02d}", name, price) for i, (name, price) in enumerate([
 ], start=1)]
 
 # Outcome mix for a PO line once its timeline has fully played out.
-OUTCOMES = [("full", 0.86), ("part_rejected", 0.07), ("short_supplied", 0.07),
-]  # line-level mix; whole-PO failures are drawn separately below
+OUTCOMES = [("full", 0.86), ("part_rejected", 0.07), ("short_supplied", 0.07)]
+# (line-level mix; whole-PO failures are drawn separately below)
 
-REMARKS = {
-    "part_rejected": ["{n} cases damaged in transit, rejected at dock", "Expiry below buyer norm on {n} units, rejected",
-                      "{n} units label/barcode mismatch, sent back", "dmg {n} cs, GRN on balance"],
-    "short_supplied": ["Short qty from WH, only {d} of {o} available", "Stock not available, part dispatch",
-                       "maal kam tha WH mein, {d} bheja"],
-    "fully_rejected": ["Truck reached after slot, unloading refused", "Shelf life < 60 days, full lot rejected",
-                       "Appointment missed, vehicle bounced", "PO qty mismatch with invoice, full rejection"],
-    "never_dispatched": ["No stock for PO before expiry", "Appointment not given by buyer DC, PO lapsed"],
-    "cancelled": ["PO cancelled by buyer", "Buyer cancelled, duplicate PO"],
-    "reschedule": ["Slot moved by buyer DC", "Vehicle delay, appointment re-booked", "DC capacity full, new slot"],
+RESCHEDULE_REMARKS = ["Slot moved by buyer DC", "Vehicle delay, appointment re-booked", "DC capacity full, new slot"]
+
+# Ground truth per failure scenario: (owner, reason). Synthetic assumptions,
+# not SuperYou facts.
+WH_SHORT = ("SuperYou warehouse", "short stock or under-supply")
+CM_SHORT = ("contract manufacturer", "short stock or under-supply")
+TRUTH_BY_CODE = {
+    "DAMAGED": ("transporter", "damage"),
+    "NEAR_EXPIRY": ("buyer warehouse", "expiry or shelf life"),
+    "LABEL_ERROR": ("SuperYou warehouse", "label barcode or document error"),
+    "SLOT_MISSED": ("transporter", "missed or changed appointment"),
+    "SHELF_LIFE": ("SuperYou warehouse", "expiry or shelf life"),   # synthetic fully rejected lots are short-dated
+    "QTY_MISMATCH": ("PO or data error", "quantity mismatch"),
 }
+CANCELLED = ("buyer or platform team", "PO cancelled or expired")
+DC_NO_SLOT = ("buyer warehouse", "missed or changed appointment")
+
+# Default remarks: templated and echo the cause (too easy for a fair test).
+EASY = {
+    "DAMAGED": ["{n} cases damaged in transit, rejected at dock", "dmg {n} cs, GRN on balance"],
+    "NEAR_EXPIRY": ["Expiry below buyer norm on {n} units, rejected"],
+    "LABEL_ERROR": ["{n} units label/barcode mismatch, sent back"],
+    "SLOT_MISSED": ["Truck reached after slot, unloading refused", "Appointment missed, vehicle bounced"],
+    "SHELF_LIFE": ["Shelf life < 60 days, full lot rejected"],
+    "QTY_MISMATCH": ["PO qty mismatch with invoice, full rejection"],
+    "WH_SHORT": ["Short qty from WH, only {d} of {o} available", "Stock not available, part dispatch", "maal kam tha WH mein, {d} bheja"],
+    "CM_SHORT": ["CM batch delayed, only {d} of {o} available", "Contract manufacturer supply short this week"],
+    "never_WH": ["No stock for PO before expiry"],
+    "never_DC": ["Appointment not given by buyer DC, PO lapsed"],
+    "cancelled": ["PO cancelled by buyer", "Buyer cancelled, duplicate PO"],
+}
+# --hard-remarks: paraphrases, typos and Hinglish.
+HARD = {
+    "DAMAGED": ["{n} cs crushd, outer carton wet", "few boxes phata hua mila", "cartons torn, {n} returned"],
+    "DAMAGED_DC": ["dmg at DC during unloading by buyer staff", "forklift at DC broke {n} cs"],
+    "NEAR_EXPIRY": ["DC says SL low on {n} units", "returned {n}, near exp as per DC", "purana maal bol ke {n} wapas"],
+    "LABEL_ERROR": ["EAN not scanning on {n}", "MRP sticker galat on {n} pcs", "barcde issue, {n} sent back"],
+    "SLOT_MISSED": ["gaadi late pahunchi, DC ne mana kar diya", "truck stuck on highway, slot gone", "reached 2 hrs late, not unloaded"],
+    "SHELF_LIFE": ["DC rejected whole lot, SL norms", "lot returned, mfg date too old", "full lot wapas - shelf life"],
+    "QTY_MISMATCH": ["invoice and PO not matching, lot refused", "qty diff in docs, DC refused"],
+    "WH_SHORT": ["only {d} picked, rest not in bin", "WH had {d}, short shipped", "inventory showed stock but bin khali"],
+    "CM_SHORT": ["batch not ready at co-packer", "factory production delayed, short", "awaiting CM supply"],
+    "never_WH": ["no inventory, PO lapsed", "stock nahi aaya time pe"],
+    "never_DC": ["DC never gave a slot, PO expired", "slot nahi mila, PO lapse"],
+    "cancelled": ["buyer ne PO cancel kiya", "PO withdrawn by platform"],
+}
+NO_INFO = ["pls check", "as discussed on call", "see mail", "noted", "follow up with team", "ok"]
+MISLEADING = {  # remark points at a cause that is NOT the true one
+    "short": ["transporter delay hua", "label issue maybe?"],
+    "refused": ["not damaged, but returned", "WH short shipped?"],
+    "lot": ["stock was short at WH", "cancelled maybe"],
+}
+SECOND_CAUSE = [" and label wrong on rest", " + some cs damaged", ", also slot was late"]
 
 
 def pick(rng, weighted):
@@ -78,10 +125,34 @@ def known(d):
     return d if dd <= AS_OF else None
 
 
-def generate(seed: int = 7, clean: bool = False) -> dict[str, pd.DataFrame]:
+def generate(seed: int = 7, clean: bool = False, hard_remarks: bool = False) -> dict[str, pd.DataFrame]:
+    return generate_with_gold(seed, clean, hard_remarks)[0]
+
+
+def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = False) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
+    """Returns (workbook sheets, gold labels). Gold labels are the true owner
+    and reason of every loss component; they go to a SEPARATE CSV."""
     rng = random.Random(seed)
-    hdr, lines, ful, shp, apt, grn, rej, rmk = ([] for _ in range(8))
+    rr = random.Random(seed + 1000)   # remark text and truth choices: separate stream keeps the order data stable
+    hdr, lines, ful, shp, apt, grn, rej, rmk, gold = ([] for _ in range(9))
     po_seq, grn_seq, shp_seq = 4500100, 880000, 61000
+
+    def say(key: str, fmt: dict, misleading: str) -> str:
+        if not hard_remarks:
+            return rr.choice(EASY[key]).format(**fmt)
+        r = rr.random()
+        if r < 0.15:
+            return rr.choice(NO_INFO)
+        if r < 0.22:
+            return rr.choice(MISLEADING[misleading])
+        text = rr.choice(HARD.get(key) or EASY[key]).format(**fmt)
+        if r < 0.32:
+            text += rr.choice(SECOND_CAUSE)
+        return text
+
+    def truth(po_id, sku, kind, owner_reason, scenario):
+        gold.append({"component_id": f"{po_id}|{sku}#{kind}", "po_line_id": f"{po_id}|{sku}", "kind": kind,
+                     "owner": owner_reason[0], "reason": owner_reason[1], "scenario": scenario})
 
     for day in range(DAYS):
         po_day = FIRST_MONDAY + timedelta(days=day)
@@ -128,14 +199,17 @@ def generate(seed: int = 7, clean: bool = False) -> dict[str, pd.DataFrame]:
             if po_level is None:
                 r = rng.random()
                 po_level = "fully_rejected" if r < 0.025 else "never_dispatched" if r < 0.045 else None
+            lot_code = rng.choice(["SLOT_MISSED", "SHELF_LIFE", "QTY_MISMATCH"]) if po_level == "fully_rejected" else None
+            never_key = rr.choice(["never_WH", "never_DC"]) if po_level == "never_dispatched" else None
 
             any_dispatched = False
             for sku, name, price, qty, value in line_rows:
                 outcome = po_level or pick(rng, OUTCOMES)
                 if outcome == "cancelled":
+                    truth(po_id, sku, "cancelled_expired", CANCELLED, "cancelled")
                     continue
                 if outcome == "never_dispatched":
-                    res_qty = qty - qty  # nothing reserved
+                    truth(po_id, sku, "cancelled_expired", WH_SHORT if never_key == "never_WH" else DC_NO_SLOT, "never_dispatched")
                     ful.append({"PO Number": po_id, "SKU": sku, "Source Warehouse": wh, "Reserved Qty": None,
                                 "Reserved On": None, "Packed Qty": None, "Packed On": None, "Batch": None,
                                 "Batch Expiry": None, "Dispatched Qty": None, "Dispatch Date": None})
@@ -153,8 +227,12 @@ def generate(seed: int = 7, clean: bool = False) -> dict[str, pd.DataFrame]:
                 if outcome == "fully_rejected":
                     if known(delivered):
                         rej.append({"PO Number": po_id, "SKU": sku, "Rejected On": appt, "Rejected Qty": res_qty,
-                                    "Rejection Code": rng.choice(["SLOT_MISSED", "SHELF_LIFE", "QTY_MISMATCH"])})
+                                    "Rejection Code": lot_code})
+                    truth(po_id, sku, "refused", TRUTH_BY_CODE[lot_code], "fully_rejected")
                     continue
+                if outcome == "short_supplied":
+                    short_key = "CM_SHORT" if rr.random() < 0.3 else "WH_SHORT"
+                    truth(po_id, sku, "not_supplied", CM_SHORT if short_key == "CM_SHORT" else WH_SHORT, "short_supplied")
                 if not known(grn_day):
                     continue
                 grn_seq += 1
@@ -162,13 +240,23 @@ def generate(seed: int = 7, clean: bool = False) -> dict[str, pd.DataFrame]:
                 if outcome == "part_rejected":
                     rejected = max(1, int(res_qty * rng.choice([0.05, 0.1, 0.2, 0.25])))
                 accepted = res_qty - rejected
+                code = rng.choice(["DAMAGED", "NEAR_EXPIRY", "LABEL_ERROR"]) if rejected else None
                 grn.append({"GRN Number": f"SYN-GRN-{grn_seq}", "PO Number": po_id, "SKU": sku, "GRN Date": grn_day,
                             "Accepted Qty": accepted, "Accepted Value": accepted * price,
-                            "Rejected Qty": rejected or None,
-                            "Rejection Code": rng.choice(["DAMAGED", "NEAR_EXPIRY", "LABEL_ERROR"]) if rejected else None})
-                if outcome in ("part_rejected", "short_supplied") and rng.random() < 0.85:
-                    text = rng.choice(REMARKS[outcome]).format(n=rejected or qty - res_qty, d=res_qty, o=qty)
-                    rmk.append({"PO Number": po_id, "Remark Date": grn_day, "Source": "Synthetic delivery note", "Remark": f"{sku}: {text}"})
+                            "Rejected Qty": rejected or None, "Rejection Code": code})
+                key, misleading = None, None
+                if outcome == "part_rejected":
+                    key, tr = code, TRUTH_BY_CODE[code]
+                    if code == "DAMAGED" and hard_remarks and rr.random() < 0.25:
+                        key, tr = "DAMAGED_DC", ("buyer warehouse", "damage")  # damaged at the buyer's DC, not in transit
+                    truth(po_id, sku, "refused", tr, "part_rejected")
+                    misleading = "refused"
+                elif outcome == "short_supplied":
+                    key, misleading = short_key, "short"
+                if key and rng.random() < 0.85:
+                    text = say(key, {"n": rejected or qty - res_qty, "d": res_qty, "o": qty}, misleading)
+                    prefix = "" if (hard_remarks and rr.random() < 0.2) else f"{sku}: "
+                    rmk.append({"PO Number": po_id, "Remark Date": grn_day, "Source": "Synthetic delivery note", "Remark": prefix + text})
 
             if po_level == "cancelled":
                 hdr_status = "Cancelled"
@@ -179,7 +267,7 @@ def generate(seed: int = 7, clean: bool = False) -> dict[str, pd.DataFrame]:
                         apt.append({"PO Number": po_id, "Appointment Date": a_d, "Slot": rng.choice(SLOTS), "Booked On": b_on})
                 if len(bookings) > 1 and known(bookings[1][0]):
                     rmk.append({"PO Number": po_id, "Remark Date": bookings[1][0], "Source": "Synthetic buyer portal note",
-                                "Remark": rng.choice(REMARKS["reschedule"])})
+                                "Remark": rng.choice(RESCHEDULE_REMARKS)})
                 if any_dispatched:
                     shp_seq += 1
                     shp.append({"Shipment ID": f"SYN-SHP-{shp_seq}", "PO Number": po_id, "Transporter": rng.choice(TRANSPORTERS),
@@ -188,8 +276,9 @@ def generate(seed: int = 7, clean: bool = False) -> dict[str, pd.DataFrame]:
             if po_level in ("fully_rejected", "never_dispatched", "cancelled"):
                 when = cancelled_on or (appt if po_level == "fully_rejected" else expiry)
                 if known(when) and (po_level != "fully_rejected" or known(delivered)):
+                    key = {"fully_rejected": lot_code, "never_dispatched": never_key, "cancelled": "cancelled"}[po_level]
                     rmk.append({"PO Number": po_id, "Remark Date": when, "Source": "Synthetic ops note",
-                                "Remark": rng.choice(REMARKS[po_level])})
+                                "Remark": say(key, {"n": "", "d": "", "o": ""}, "lot")})
 
             hdr.append({"PO Number": po_id, "Buyer": buyer, "Channel": channel, "Buyer Warehouse": dc,
                         "Source Warehouse": wh, "PO Date": po_day, "Requested Delivery Date": req,
@@ -213,26 +302,37 @@ def generate(seed: int = 7, clean: bool = False) -> dict[str, pd.DataFrame]:
         {"key": "notice", "value": "SYNTHETIC DEMO DATA. Not SuperYou data. Generated by scripts/generate_synthetic.py."},
         {"key": "as_of", "value": AS_OF.isoformat()},
         {"key": "seed", "value": str(seed)},
+        {"key": "remarks_mode", "value": "hard" if hard_remarks else "templated"},
     ])
-    return sheets
+    gold_df = pd.DataFrame(gold, columns=["component_id", "po_line_id", "kind", "owner", "reason", "scenario"])
+    return sheets, gold_df
 
 
-def write(sheets: dict[str, pd.DataFrame], out: Path) -> Path:
+def gold_path(workbook: Path) -> Path:
+    return workbook.with_name(workbook.stem + "_gold.csv")
+
+
+def write(sheets: dict[str, pd.DataFrame], out: Path, gold: pd.DataFrame | None = None) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     with pd.ExcelWriter(out, engine="openpyxl") as xw:
         for name, df in sheets.items():
             df.to_excel(xw, sheet_name=name, index=False)
+    if gold is not None:
+        gold.to_csv(gold_path(out), index=False)
     return out
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--clean", action="store_true", help="no deliberate data-quality issues")
+    ap.add_argument("--hard-remarks", action="store_true",
+                    help="realistic remarks: paraphrases, typos, Hinglish, two causes, no information, misleading")
     a = ap.parse_args()
-    path = write(generate(a.seed, a.clean), a.out)
-    print(f"Synthetic workbook written: {path}")
+    sheets, gold = generate_with_gold(a.seed, a.clean, a.hard_remarks)
+    path = write(sheets, a.out, gold)
+    print(f"Synthetic workbook written: {path}\nGold labels (read only by scripts/accuracy.py): {gold_path(path)}")
 
 
 if __name__ == "__main__":

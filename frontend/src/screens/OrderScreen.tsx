@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, LedgerLine, PoDetail, PoSummary, Stage } from "../api";
-import { BalanceCheck, Empty, MeasureDot, OutcomeLabel, SourceTrail } from "../components/ui";
+import { BalanceCheck, CalibrationNote, Empty, MeasureDot, OutcomeLabel, SourceTrail } from "../components/ui";
 import { date, MEASURE_LABEL, qty, rupees } from "../format";
 
 export function OrderScreen({ poId }: { poId?: string }) {
@@ -91,6 +91,29 @@ function PoView({ poId }: { poId: string }) {
         ))}
       </section>
       <BalanceCheck ok={po.balances} detail="for this PO" />
+
+      {po.risk.flags.length > 0 && (
+        <section className="card border-l-4 border-l-status-risk p-5" aria-label="Risk flags">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="section-title text-status-risk"><span aria-hidden>⚠ </span>Needs action: {po.risk.flags.length} risk flag{po.risk.flags.length > 1 ? "s" : ""}</h2>
+            <span className="text-sm">Value at risk <strong className="num">{rupees(po.risk.value_at_risk_paise)}</strong></span>
+          </div>
+          <ul className="mt-3 space-y-2 text-sm">
+            {po.risk.flags.map((f) => {
+              const line = po.lines.find((l) => l.po_line_id === f.po_line_id);
+              return (
+                <li key={f.id} className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-pill bg-status-risk-bg px-2.5 py-0.5 text-xs font-semibold text-status-risk">{f.label}</span>
+                  <span className="font-medium">{line?.sku}</span>
+                  <span>{f.evidence}</span>
+                  <span className="text-xs text-ink-muted">rule {f.rule_id}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2"><CalibrationNote calibrated={po.risk.calibrated} /></p>
+        </section>
+      )}
 
       <section className="card p-5">
         <h2 className="section-title mb-4">Status path</h2>
@@ -201,11 +224,32 @@ function LinesTable({ lines }: { lines: LedgerLine[] }) {
               <td className="td text-right num">{rupees(l.accepted_paise)}</td>
               <td className="td text-right num">{rupees(l.pending_paise)}</td>
               <td className="td text-right num font-semibold">{rupees(l.lost_paise)}</td>
-              <td className="td"><div className="flex flex-col items-start gap-1"><OutcomeLabel outcome={l.outcome} /><span className="text-xs text-ink-muted">{l.current_status}{l.close_reason ? ` (${l.close_reason})` : ""}</span></div></td>
+              <td className="td"><div className="flex flex-col items-start gap-1"><OutcomeLabel outcome={l.status_label} /><span className="text-xs text-ink-muted">{l.current_status}{l.close_reason ? ` (${l.close_reason})` : ""}</span>
+                {l.flags.length > 1 && <span className="text-xs text-status-risk">{l.flags.length} flags</span>}</div></td>
               <td className="td"><SourceTrail t={l} /></td>
             </tr>
             {open === l.po_line_id && (
               <tr><td colSpan={12} className="border-b border-line bg-surface-alt px-4 py-3">
+                {l.flags.length > 0 && (
+                  <div className="mb-3">
+                    <p className="mb-1 text-xs font-bold uppercase tracking-wider text-ink-muted">Risk flags (most severe first)</p>
+                    <ul className="space-y-1 text-sm">{l.flags.map((f) => <li key={f.id}><strong>{f.label}</strong>: {f.evidence} <span className="text-xs text-ink-muted">({f.rule_id})</span></li>)}</ul>
+                  </div>
+                )}
+                {l.loss_components.length > 0 && (
+                  <div className="mb-3">
+                    <p className="mb-1 text-xs font-bold uppercase tracking-wider text-ink-muted">Where the lost value went</p>
+                    <ul className="space-y-1 text-sm">{l.loss_components.map((c) => (
+                      <li key={c.component_id}>
+                        <strong className="num">{rupees(c.value_paise)}</strong> {c.kind_label}{c.source_code ? ` (code ${c.source_code})` : ""}:{" "}
+                        owner <strong>{c.owner ?? "untagged"}</strong>, reason <strong>{c.reason ?? "untagged"}</strong>
+                        {c.status === "needs_review" && <span className="ml-1 text-xs text-status-risk">⚠ needs review</span>}
+                        {c.status === "reviewed" && <span className="ml-1 text-xs text-status-ok">✓ reviewed</span>}
+                        {c.evidence_text && <span className="block text-xs text-ink-muted">Evidence: “{c.evidence_text}” · {c.tagger}</span>}
+                      </li>
+                    ))}</ul>
+                  </div>
+                )}
                 <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">Status events for {l.sku}</p>
                 <ol className="space-y-1 text-sm">{l.events.map((e) => (
                   <li key={e.id} className="flex flex-wrap gap-x-3">

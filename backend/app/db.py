@@ -36,6 +36,7 @@ def migrate(conn: sqlite3.Connection) -> list[str]:
 DATA_TABLES = (
     "dataset_meta", "purchase_order", "po_line", "fulfilment", "shipment", "appointment",
     "grn", "rejection", "remark", "ledger", "status_event", "loss_tag", "dq_issue",
+    "risk_flag", "risk_log", "loss_component", "tag_audit",
 )
 
 

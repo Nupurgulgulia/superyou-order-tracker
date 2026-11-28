@@ -1,7 +1,7 @@
 # One command to set up and run the tracker on http://127.0.0.1:8000
 #   .\run.ps1              set up if needed, load synthetic data if none, start
 #   .\run.ps1 -Reload      regenerate and reload the synthetic dataset first
-#   .\run.ps1 -Test        run the test suite and the reconciliation, then exit
+#   .\run.ps1 -Test        backend tests, reconcile, risk replay, accuracy, LLM dry run, frontend tests
 param([switch]$Reload, [switch]$Test, [int]$Port = 8000)
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
@@ -27,7 +27,18 @@ try {
         & $py -m pytest -q
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         & $py scripts\reconcile.py
-        exit $LASTEXITCODE
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & $py scripts\replay_risk.py
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & $py scripts\accuracy.py
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & $py scripts\tag.py --tagger llm --dry-run | Select-Object -First 3
+        Push-Location (Join-Path $root "frontend")
+        if (-not (Test-Path "node_modules")) { npm install --no-audit --no-fund }
+        npm test
+        $code = $LASTEXITCODE
+        Pop-Location
+        exit $code
     }
     if ($Reload -or -not (Test-Path (Join-Path $root "data\tracker.db"))) {
         & $py scripts\load.py --synthetic
