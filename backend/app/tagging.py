@@ -98,7 +98,9 @@ def run(conn: sqlite3.Connection, level: str = "keyword", allow_external: bool =
             taggers.append(KeywordTagger())
     llm = None
     if level == "llm":
-        llm = LLMTagger(allow_external=allow_external, dry_run=dry_run, client=llm_client, out=out)  # raises if disabled
+        kind = (conn.execute("SELECT value FROM dataset_meta WHERE key = 'dataset_kind'").fetchone() or ["synthetic"])[0]
+        llm = LLMTagger(allow_external=allow_external, dry_run=dry_run, client=llm_client, out=out,
+                        dataset_kind=kind)  # raises if disabled
 
     human = {r[0] for r in conn.execute("SELECT component_id FROM loss_tag WHERE method = 'human'")}
     results, stats = [], defaultdict(int)
@@ -114,6 +116,7 @@ def run(conn: sqlite3.Connection, level: str = "keyword", allow_external: bool =
                 break
         else:
             if llm is not None:
+                stats["llm_calls"] += 1
                 try:
                     attempts.append(llm.tag(item))
                 except LLMOutputError as e:

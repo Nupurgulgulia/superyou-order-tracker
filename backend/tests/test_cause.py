@@ -245,6 +245,46 @@ def test_llm_runs_only_below_threshold_and_logs_model(fresh, monkeypatch):
     assert row is None or tuple(row) == ("fake-model", "v-test")
 
 
+# --- LLM provider gates (Part D) -------------------------------------------------
+
+MOCK_SETTINGS = {"confidence_threshold": 0.7, "llm_enabled": False, "llm_provider": "mock", "llm_model": "mock",
+                 "llm_api_key_env": "SY_UNSET_KEY", "prompt_version": "v-test"}
+
+
+def test_env_flag_turns_llm_on_and_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("SUPERYOU_LLM_TAGGER", raising=False)
+    with pytest.raises(LLMDisabledError, match="SUPERYOU_LLM_TAGGER"):
+        LLMTagger(allow_external=True, settings=MOCK_SETTINGS)
+    monkeypatch.setenv("SUPERYOU_LLM_TAGGER", "1")
+    t = LLMTagger(allow_external=True, settings=MOCK_SETTINGS)
+    assert "mock" in t.model
+    with pytest.raises(LLMDisabledError, match="--allow-external"):
+        LLMTagger(allow_external=False, settings=MOCK_SETTINGS)
+
+
+def test_real_data_needs_nda_clearance(monkeypatch):
+    monkeypatch.setenv("SUPERYOU_LLM_TAGGER", "1")
+    monkeypatch.delenv("SUPERYOU_NDA_CLEARED_FOR_LLM", raising=False)
+    with pytest.raises(LLMDisabledError, match="REAL"):
+        LLMTagger(allow_external=True, settings=MOCK_SETTINGS, dataset_kind="real")
+    LLMTagger(dry_run=True, settings=MOCK_SETTINGS, dataset_kind="real")   # dry run sends nothing: allowed
+    monkeypatch.setenv("SUPERYOU_NDA_CLEARED_FOR_LLM", "yes")
+    LLMTagger(allow_external=True, settings=MOCK_SETTINGS, dataset_kind="real")
+
+
+def test_mock_provider_runs_end_to_end_without_auto_accepting(fresh, monkeypatch):
+    from app.tagger import MockLLMClient
+    c, _, _ = fresh
+    monkeypatch.setenv("SUPERYOU_LLM_TAGGER", "1")
+    monkeypatch.setattr(config, "tagging", lambda: MOCK_SETTINGS)
+    mock = MockLLMClient()
+    stats = tagging.run(c, "llm", allow_external=True, llm_client=mock)
+    assert stats["llm_calls"] == len(mock.calls) > 0
+    for payload in mock.calls:  # light context only: no values, totals or prices
+        assert not {"value", "value_paise", "lost_paise", "price", "unit_price_paise", "total"} & set(payload)
+    assert c.execute("SELECT COUNT(*) FROM loss_tag WHERE tagger = 'llm' AND status = 'auto'").fetchone()[0] == 0
+
+
 # --- evidence rule ------------------------------------------------------------
 
 class NoEvidenceTagger:

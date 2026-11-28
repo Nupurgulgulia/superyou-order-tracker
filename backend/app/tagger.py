@@ -236,29 +236,55 @@ class AnthropicClient:
         return "".join(b.text for b in resp.content if b.type == "text")
 
 
-PROVIDERS: dict[str, Callable[[str, str], LLMClient]] = {"anthropic": AnthropicClient}
+class MockLLMClient:
+    """Offline stand-in used to build and test the LLM path without an API key.
+    It is NOT a model: it quotes the first remark and answers "unknown" with
+    low confidence, so its tags always go to review. Its accuracy means nothing."""
+
+    def __init__(self, model: str = "mock", api_key: str | None = None):
+        self.model = "mock (not a model)"
+        self.calls: list[dict] = []
+
+    def complete(self, system: str, user: str, schema: dict) -> str:
+        payload = json.loads(user)
+        self.calls.append(payload)
+        remarks = payload.get("remarks") or []
+        return json.dumps({"owner": UNKNOWN, "reason": UNKNOWN, "confidence": 0.3, "evidence": remarks[0] if remarks else ""})
+
+
+PROVIDERS: dict[str, Callable[[str, str], LLMClient]] = {"anthropic": AnthropicClient, "mock": MockLLMClient}
+KEYLESS_PROVIDERS = {"mock"}   # never leave the machine
+ENV_FLAG = "SUPERYOU_LLM_TAGGER"            # "1" turns the LLM tagger on (alternative to settings.yaml)
+NDA_ENV = "SUPERYOU_NDA_CLEARED_FOR_LLM"    # must be "yes" before REAL remarks may be sent
+
+
+def env_enabled() -> bool:
+    return os.environ.get(ENV_FLAG, "").strip().lower() in ("1", "true", "yes")
 
 
 class LLMTagger:
     name = "llm"
 
     def __init__(self, allow_external: bool = False, dry_run: bool = False, client: LLMClient | None = None,
-                 out: Callable[[str], None] = print, settings: dict | None = None):
+                 out: Callable[[str], None] = print, settings: dict | None = None, dataset_kind: str = "synthetic"):
         s = settings or config.tagging()
         self.dry_run, self.out = dry_run, out
         self.model = s["llm_model"]
         self.prompt_version = s["prompt_version"]
         self.client = client
         if dry_run:
-            return  # prints payloads only; never connects
+            return  # prints payloads only; never connects (allowed on real data so SuperYou can inspect it)
+        provider_name = s.get("llm_provider", "anthropic")
         problems = []
-        if not s.get("llm_enabled"):
-            problems.append("settings.yaml tagging.llm_enabled is false")
+        if not (s.get("llm_enabled") or env_enabled()):
+            problems.append(f"neither settings.yaml tagging.llm_enabled nor the {ENV_FLAG}=1 environment flag is set")
         key = os.environ.get(s["llm_api_key_env"])
-        if not key:
+        if not key and provider_name not in KEYLESS_PROVIDERS and client is None:
             problems.append(f"environment variable {s['llm_api_key_env']} is not set")
         if not allow_external:
             problems.append("--allow-external was not given")
+        if dataset_kind != "synthetic" and os.environ.get(NDA_ENV, "").strip().lower() != "yes":
+            problems.append(f"the loaded data is REAL and {NDA_ENV}=yes is not set (confirm NDA clearance first)")
         if problems:
             raise LLMDisabledError("LLM tagger is disabled: " + "; ".join(problems)
                                    + ". No data was sent. Confirm what the NDA allows before enabling.")
@@ -267,6 +293,7 @@ class LLMTagger:
             if provider is None:
                 raise LLMDisabledError(f"unknown llm_provider {s['llm_provider']!r}; known: {sorted(PROVIDERS)}")
             self.client = provider(self.model, key)
+        self.model = getattr(self.client, "model", self.model)
 
     def tag(self, item: TagInput) -> TagOutput:
         payload = build_payload(item)
