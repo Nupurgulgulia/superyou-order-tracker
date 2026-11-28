@@ -96,14 +96,15 @@ function Pareto({ title, groups, onPick }: { title: string; groups: CauseGroup[]
       <p className="mb-2 text-xs text-ink-muted">Largest first. The line is the cumulative share of lost value. Select a bar or row to see the components.</p>
       <div className="h-56" role="img" aria-label={`${title}: Pareto chart. The table below has the same figures.`}>
         <ResponsiveContainer>
-          <ComposedChart data={chart} onClick={(e) => { const k = (e?.activePayload?.[0]?.payload as { key?: string })?.key; if (k) onPick(k); }}>
+          <ComposedChart data={chart} margin={{ top: 8, right: 8, bottom: 8, left: 8 }} onClick={(e) => { const k = (e?.activePayload?.[0]?.payload as { key?: string })?.key; if (k) onPick(k); }}>
             <CartesianGrid vertical={false} stroke="var(--line)" />
-            <XAxis dataKey="key" tick={{ fontSize: 10, fill: "var(--ink-muted)" }} interval={0} angle={-15} textAnchor="end" height={50} />
+            <XAxis dataKey="key" tick={{ fontSize: 10, fill: "var(--ink-muted)" }} interval={0} angle={-20} textAnchor="end" height={60}
+              tickFormatter={(v: string) => (v.length > 16 ? `${v.slice(0, 15)}…` : v)} />
             <YAxis yAxisId="v" tickFormatter={(v) => `₹${(v / 100000).toFixed(1)}L`} tick={{ fontSize: 11, fill: "var(--ink-muted)" }} width={55} />
             <YAxis yAxisId="c" orientation="right" domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11, fill: "var(--ink-muted)" }} width={40} />
             <Tooltip formatter={(v: number, n: string) => (n === "cumulative" ? [`${v}%`, "Cumulative share"] : [rupees(Math.round(v * 100)), "Lost value"])} />
-            <Bar yAxisId="v" dataKey="value" fill="var(--status-lost)" cursor="pointer" />
-            <Line yAxisId="c" dataKey="cumulative" stroke="var(--ink)" strokeWidth={2} dot={{ r: 3 }} />
+            <Bar yAxisId="v" dataKey="value" fill="var(--status-lost)" cursor="pointer" isAnimationActive={false} />
+            <Line yAxisId="c" dataKey="cumulative" stroke="var(--ink)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -318,8 +319,8 @@ function ClassTable({ title, rows }: { title: string; rows: ClassMetric[] }) {
         <tbody>{rows.map((r) => (
           <tr key={r.label}>
             <td className="td">{r.label}</td>
-            <td className="td text-right num">{r.predicted ? pctCount(r.correct, r.predicted) : "n/a"}</td>
-            <td className="td text-right num">{r.support ? pctCount(r.correct, r.support) : "n/a"}</td>
+            <td className="td whitespace-nowrap text-right num">{r.predicted ? pctCount(r.correct, r.predicted) : "n/a"}</td>
+            <td className="td whitespace-nowrap text-right num">{r.support ? pctCount(r.correct, r.support) : "n/a"}</td>
             <td className="td text-right num">{pct(r.f1)}</td>
             <td className="td text-right num">{r.support}{r.small && r.support ? <span className="text-status-risk"> ⚠ fewer than 5</span> : ""}</td>
           </tr>

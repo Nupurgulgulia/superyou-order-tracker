@@ -106,7 +106,7 @@ function PoView({ poId }: { poId: string }) {
                   <span className="rounded-pill bg-status-risk-bg px-2.5 py-0.5 text-xs font-semibold text-status-risk">{f.label}</span>
                   <span className="font-medium">{line?.sku}</span>
                   <span>{f.evidence}</span>
-                  <span className="text-xs text-ink-muted">rule {f.rule_id}</span>
+                  <span className="whitespace-nowrap text-xs text-ink-muted">rule {f.rule_id}</span>
                 </li>
               );
             })}
@@ -228,7 +228,7 @@ function LinesTable({ lines }: { lines: LedgerLine[] }) {
           <Fragment key={l.po_line_id}>
             <tr className="hover:bg-surface-alt">
               <td className="td">
-                <button className="linkish font-semibold" aria-expanded={open === l.po_line_id} onClick={() => setOpen(open === l.po_line_id ? null : l.po_line_id)}>{l.sku}</button>
+                <button className="linkish whitespace-nowrap font-semibold" aria-expanded={open === l.po_line_id} onClick={() => setOpen(open === l.po_line_id ? null : l.po_line_id)}>{l.sku}</button>
                 <div className="text-xs text-ink-muted">{l.sku_name}</div>
               </td>
               <td className="td text-right num">{qty(l.qty_ordered)}</td>

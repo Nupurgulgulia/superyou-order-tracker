@@ -1,99 +1,17 @@
 {
-  "n": 78,
-  "correct": 49,
-  "accuracy": 0.6282051282051282,
-  "owner_correct": 49,
-  "owner_accuracy": 0.6282051282051282,
-  "reason_correct": 73,
-  "reason_accuracy": 0.9358974358974359,
-  "value_paise": 85510500,
-  "value_correct_paise": 53819000,
-  "rupee_weighted_accuracy": 0.629384695446758,
+  "n": 174,
+  "correct": 156,
+  "accuracy": 0.896551724137931,
+  "owner_correct": 156,
+  "owner_accuracy": 0.896551724137931,
+  "reason_correct": 169,
+  "reason_accuracy": 0.9712643678160919,
+  "value_paise": 205057500,
+  "value_correct_paise": 186113500,
+  "rupee_weighted_accuracy": 0.9076161564439242,
   "per_owner": [
     {
       "label": "PO or data error",
-      "support": 5,
-      "predicted": 5,
-      "correct": 5,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0,
-      "small": false
-    },
-    {
-      "label": "SuperYou warehouse",
-      "support": 37,
-      "predicted": 13,
-      "correct": 13,
-      "precision": 1.0,
-      "recall": 0.35135135135135137,
-      "f1": 0.52,
-      "small": false
-    },
-    {
-      "label": "buyer or platform team",
-      "support": 11,
-      "predicted": 11,
-      "correct": 11,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0,
-      "small": false
-    },
-    {
-      "label": "buyer warehouse",
-      "support": 8,
-      "predicted": 5,
-      "correct": 5,
-      "precision": 1.0,
-      "recall": 0.625,
-      "f1": 0.7692307692307693,
-      "small": false
-    },
-    {
-      "label": "contract manufacturer",
-      "support": 5,
-      "predicted": 3,
-      "correct": 3,
-      "precision": 1.0,
-      "recall": 0.6,
-      "f1": 0.7499999999999999,
-      "small": false
-    },
-    {
-      "label": "transporter",
-      "support": 12,
-      "predicted": 16,
-      "correct": 12,
-      "precision": 0.75,
-      "recall": 1.0,
-      "f1": 0.8571428571428571,
-      "small": false
-    },
-    {
-      "label": "unknown",
-      "support": 0,
-      "predicted": 25,
-      "correct": 0,
-      "precision": 0.0,
-      "recall": null,
-      "f1": null,
-      "small": true
-    }
-  ],
-  "per_reason": [
-    {
-      "label": "PO cancelled or expired",
-      "support": 11,
-      "predicted": 13,
-      "correct": 11,
-      "precision": 0.8461538461538461,
-      "recall": 1.0,
-      "f1": 0.9166666666666666,
-      "small": false
-    },
-    {
-      "label": "damage",
       "support": 13,
       "predicted": 13,
       "correct": 13,
@@ -103,10 +21,92 @@
       "small": false
     },
     {
+      "label": "SuperYou warehouse",
+      "support": 61,
+      "predicted": 65,
+      "correct": 61,
+      "precision": 0.9384615384615385,
+      "recall": 1.0,
+      "f1": 0.9682539682539683,
+      "small": false
+    },
+    {
+      "label": "buyer or platform team",
+      "support": 19,
+      "predicted": 19,
+      "correct": 19,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "buyer warehouse",
+      "support": 32,
+      "predicted": 18,
+      "correct": 18,
+      "precision": 1.0,
+      "recall": 0.5625,
+      "f1": 0.72,
+      "small": false
+    },
+    {
+      "label": "contract manufacturer",
+      "support": 13,
+      "predicted": 9,
+      "correct": 9,
+      "precision": 1.0,
+      "recall": 0.6923076923076923,
+      "f1": 0.8181818181818181,
+      "small": false
+    },
+    {
+      "label": "transporter",
+      "support": 28,
+      "predicted": 37,
+      "correct": 28,
+      "precision": 0.7567567567567568,
+      "recall": 1.0,
+      "f1": 0.8615384615384616,
+      "small": false
+    },
+    {
+      "label": "unknown",
+      "support": 8,
+      "predicted": 13,
+      "correct": 8,
+      "precision": 0.6153846153846154,
+      "recall": 1.0,
+      "f1": 0.761904761904762,
+      "small": false
+    }
+  ],
+  "per_reason": [
+    {
+      "label": "PO cancelled or expired",
+      "support": 19,
+      "predicted": 24,
+      "correct": 19,
+      "precision": 0.7916666666666666,
+      "recall": 1.0,
+      "f1": 0.8837209302325582,
+      "small": false
+    },
+    {
+      "label": "damage",
+      "support": 29,
+      "predicted": 29,
+      "correct": 29,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
       "label": "expiry or shelf life",
-      "support": 7,
-      "predicted": 7,
-      "correct": 7,
+      "support": 23,
+      "predicted": 23,
+      "correct": 23,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
@@ -114,9 +114,9 @@
     },
     {
       "label": "label barcode or document error",
-      "support": 8,
-      "predicted": 8,
-      "correct": 8,
+      "support": 16,
+      "predicted": 16,
+      "correct": 16,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
@@ -124,19 +124,19 @@
     },
     {
       "label": "missed or changed appointment",
-      "support": 2,
-      "predicted": 3,
-      "correct": 0,
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "small": true
+      "support": 18,
+      "predicted": 13,
+      "correct": 13,
+      "precision": 1.0,
+      "recall": 0.7222222222222222,
+      "f1": 0.8387096774193548,
+      "small": false
     },
     {
       "label": "quantity mismatch",
-      "support": 5,
-      "predicted": 5,
-      "correct": 5,
+      "support": 13,
+      "predicted": 13,
+      "correct": 13,
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
@@ -144,12 +144,22 @@
     },
     {
       "label": "short stock or under-supply",
-      "support": 32,
-      "predicted": 29,
-      "correct": 29,
+      "support": 48,
+      "predicted": 48,
+      "correct": 48,
       "precision": 1.0,
-      "recall": 0.90625,
-      "f1": 0.9508196721311475,
+      "recall": 1.0,
+      "f1": 1.0,
+      "small": false
+    },
+    {
+      "label": "unknown",
+      "support": 8,
+      "predicted": 8,
+      "correct": 8,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
       "small": false
     }
   ],
@@ -165,27 +175,27 @@
     ],
     "matrix": [
       [
-        5,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      [
-        0,
         13,
         0,
         0,
         0,
-        3,
-        21
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        61,
+        0,
+        0,
+        0,
+        0,
+        0
       ],
       [
         0,
         0,
-        11,
+        19,
         0,
         0,
         0,
@@ -195,27 +205,27 @@
         0,
         0,
         0,
-        5,
+        18,
         0,
-        1,
-        2
+        9,
+        5
+      ],
+      [
+        0,
+        4,
+        0,
+        0,
+        9,
+        0,
+        0
       ],
       [
         0,
         0,
         0,
         0,
-        3,
         0,
-        2
-      ],
-      [
-        0,
-        0,
-        0,
-        0,
-        0,
-        12,
+        28,
         0
       ],
       [
@@ -225,7 +235,7 @@
         0,
         0,
         0,
-        0
+        8
       ]
     ]
   },
@@ -237,11 +247,13 @@
       "label barcode or document error",
       "missed or changed appointment",
       "quantity mismatch",
-      "short stock or under-supply"
+      "short stock or under-supply",
+      "unknown"
     ],
     "matrix": [
       [
-        11,
+        19,
+        0,
         0,
         0,
         0,
@@ -250,38 +262,52 @@
         0
       ],
       [
+        0,
+        29,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        23,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        5,
+        0,
+        0,
         0,
         13,
         0,
         0,
-        0,
-        0,
-        0
-      ],
-      [
-        0,
-        0,
-        7,
-        0,
-        0,
-        0,
         0
       ],
       [
         0,
         0,
         0,
-        8,
         0,
         0,
-        0
-      ],
-      [
-        2,
-        0,
-        0,
-        0,
-        0,
+        13,
         0,
         0
       ],
@@ -291,7 +317,8 @@
         0,
         0,
         0,
-        5,
+        0,
+        48,
         0
       ],
       [
@@ -299,50 +326,50 @@
         0,
         0,
         0,
-        3,
         0,
-        29
+        0,
+        0,
+        8
       ]
     ]
   },
   "by_method": [
     {
       "method": "keyword",
-      "n": 9,
-      "correct": 6,
-      "accuracy": 0.6666666666666666,
+      "n": 40,
+      "correct": 40,
+      "accuracy": 1.0,
       "small": false
     },
     {
       "method": "structured",
-      "n": 69,
-      "correct": 43,
-      "accuracy": 0.6231884057971014,
+      "n": 134,
+      "correct": 116,
+      "accuracy": 0.8656716417910447,
       "small": false
     }
   ],
   "warnings": [
     "Accuracy measured on synthetic data with invented remarks. This is not evidence of real accuracy.",
-    "Reason 'missed or changed appointment' has 2 example(s) in the sample (fewer than 5).",
     "3 sample row(s) match no current loss component (for example lines still open) and were skipped."
   ],
   "available": true,
   "source": "synthetic gold labels (hard remarks)",
-  "sample_rows": 81,
+  "sample_rows": 177,
   "unmatched_sample_rows": 3,
-  "components": 78,
-  "lost_paise": 85510500,
+  "components": 174,
+  "lost_paise": 205057500,
   "coverage": {
-    "count": 53,
-    "value_paise": 58127000,
-    "share_of_value": 0.6797644733687676,
+    "count": 161,
+    "value_paise": 189439500,
+    "share_of_value": 0.9238359972202919,
     "definition": "share of lost rupees whose tag has a known owner AND a known reason"
   },
   "review_rate": {
-    "count": 28,
-    "share_of_count": 0.358974358974359,
-    "value_paise": 36407500,
-    "share_of_value": 0.42576642634530265
+    "count": 35,
+    "share_of_count": 0.20114942528735633,
+    "value_paise": 38696000,
+    "share_of_value": 0.18870804530436586
   },
   "synthetic": true,
   "remarks_mode": "hard"

@@ -279,7 +279,9 @@ def get_accuracy(c=Depends(get_conn)):
     """Accuracy against the reviewed sample (settings.yaml accuracy_sample).
     The sample is read only for this report, never loaded into tables. The
     hosted demo serves a report precomputed at build time."""
-    path = (config.BACKEND_DIR / config.settings().get("accuracy_sample", "")).resolve()
+    import os
+    override = os.environ.get("SUPERYOU_ACCURACY_SAMPLE")   # used by the end-to-end tests
+    path = Path(override).resolve() if override else (config.BACKEND_DIR / config.settings().get("accuracy_sample", "")).resolve()
     if path.is_file():
         return acc.report(c, acc.load_sample(path), path.name)
     bundled = DEPLOY_DIR / "accuracy_report.json"

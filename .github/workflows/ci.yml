@@ -19,15 +19,21 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Unit tests
         run: python -m pytest -q
+      - name: Messy flat workbook reconciles under both GRN closure rules (synthetic)
+        run: |
+          python scripts/load.py --messy --grn-closure first_grn && python scripts/reconcile.py
+          python scripts/load.py --messy --grn-closure all_grns_within_validity && python scripts/reconcile.py
       - name: Load synthetic data
-        run: python scripts/load.py --synthetic
+        run: python scripts/load.py --synthetic --hard-remarks
       - name: Independent reconciliation (fails on any difference)
         run: python scripts/reconcile.py
       - name: Risk replay (synthetic, not evidence of real performance)
         run: python scripts/replay_risk.py
       - name: Accuracy report (synthetic gold labels)
         run: python scripts/accuracy.py
-      - name: LLM tagger stays disabled (must fail without --allow-external)
+      - name: Tagger comparison with the offline mock LLM (not a model)
+        run: python scripts/compare_taggers.py --mock
+      - name: LLM tagger stays disabled (must fail without the flag and --allow-external)
         run: |
           if python scripts/tag.py --tagger llm; then echo "LLM tagger ran without being enabled"; exit 1; fi
 
@@ -44,3 +50,33 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend and browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+      - name: End-to-end tests (built app + copy of the synthetic demo database)
+        working-directory: frontend
+        env:
+          PYTHON: python
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: frontend/test-results/

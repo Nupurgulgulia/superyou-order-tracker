@@ -12,7 +12,10 @@
 }
 
 @layer components {
-  .card { @apply bg-surface rounded-card border border-line; }
+  /* min-w-0: inside grids, let wide tables scroll within the card instead of widening the page.
+     relative: absolutely positioned screen-reader text inside a scrolling table stays clipped
+     by the card instead of stretching the page sideways. */
+  .card { @apply relative bg-surface rounded-card border border-line min-w-0; }
   .section-title { @apply font-heading font-extrabold uppercase tracking-wide text-sm text-ink; }
   .btn { @apply inline-flex items-center gap-2 rounded-pill px-4 py-2 text-sm font-semibold border border-line bg-surface text-ink hover:bg-surface-alt; }
   .btn-primary { @apply btn bg-brand-strong text-ink-inverse border-brand-strong hover:opacity-90 hover:bg-brand-strong; }

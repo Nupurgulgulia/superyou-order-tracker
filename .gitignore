@@ -13,3 +13,5 @@ frontend/dist/
 .vercel/
 *.tsbuildinfo
 !docs/baseline-kit/baseline_template.xlsx
+frontend/test-results/
+frontend/playwright-report/
