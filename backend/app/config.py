@@ -18,14 +18,19 @@ def _load(name: str) -> dict[str, Any]:
         return yaml.safe_load(fh) or {}
 
 
-def mapping() -> dict[str, Any]:
-    return _load("mapping.yaml")
+def mapping(name: str = "mapping.yaml") -> dict[str, Any]:
+    """Source-column mapping. mapping_flat.yaml is the flat single-sheet variant."""
+    if "/" in name or "\\" in name or not name.endswith(".yaml"):
+        raise ValueError("mapping must be a .yaml file name inside backend/config")
+    return _load(name)
 
 
 def settings() -> dict[str, Any]:
     s = _load("settings.yaml")
     if s.get("week_basis") not in WEEK_BASES:
         raise ValueError(f"settings.yaml week_basis must be one of {WEEK_BASES}")
+    if s.get("grn_closure", "first_grn") not in ("first_grn", "all_grns_within_validity"):
+        raise ValueError("settings.yaml grn_closure must be first_grn or all_grns_within_validity")
     return s
 
 

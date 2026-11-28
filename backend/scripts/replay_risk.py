@@ -52,7 +52,8 @@ def outcome_bad(c, final) -> tuple[bool, str]:
 def replay(conn, as_of: date | None = None, rules: dict | None = None) -> dict:
     meta = {r[0]: r[1] for r in conn.execute("SELECT key, value FROM dataset_meta")}
     end = as_of or date.fromisoformat(meta["as_of"])
-    contexts = risk_rules.contexts_from_facts(build_line_facts(load_tables(conn), int(config.settings().get("default_validity_days", 10))))
+    contexts = risk_rules.contexts_from_facts(build_line_facts(load_tables(conn), int(config.settings().get("default_validity_days", 10)),
+                                                               meta.get("grn_closure")))
     rules = rules if rules is not None else risk_rules.load_rules()
     start = min(to_ist_date(c.facts.po_date) for c in contexts if c.facts.po_date)
 

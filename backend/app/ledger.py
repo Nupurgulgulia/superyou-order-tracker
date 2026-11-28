@@ -39,7 +39,7 @@ def resolve_as_of(wb: ParsedWorkbook, override: str | date | None = None) -> dat
     return today_ist()
 
 
-def build_line_facts(t: dict[str, list[dict]], default_validity_days: int) -> dict[str, tuple[dict, dict, LineFacts, str]]:
+def build_line_facts(t: dict[str, list[dict]], default_validity_days: int, grn_closure: str | None = None) -> dict[str, tuple[dict, dict, LineFacts, str]]:
     """Group source rows per PO line and build the status-engine input."""
     headers = {h["po_id"]: h for h in t["purchase_order"]}
     ful = defaultdict(list)
@@ -69,6 +69,7 @@ def build_line_facts(t: dict[str, list[dict]], default_validity_days: int) -> di
         vals = [r[f] for r in rows if r.get(f) is not None]
         return sum(vals) if vals else None
 
+    grn_closure = grn_closure or config.settings().get("grn_closure", "first_grn")
     out = {}
     for l in t["po_line"]:
         h = headers[l["po_id"]]
@@ -109,6 +110,7 @@ def build_line_facts(t: dict[str, list[dict]], default_validity_days: int) -> di
             # received only when every inbound row for the line has arrived
             inbound_received_date=(max(received) if ir and len(received) == len(ir) else None),
             qty_inbound=total(ir, "qty_inbound"),
+            grn_closure=grn_closure,
         )
         warehouse = next((r["source_warehouse"] for r in fr if r.get("source_warehouse")), None) or h.get("source_warehouse") or "Unknown"
         out[l["po_line_id"]] = (l, h, facts, warehouse)
@@ -126,7 +128,7 @@ def load_tables(conn: sqlite3.Connection) -> dict[str, list[dict]]:
 
 
 def load_workbook(path: Path | str, conn: sqlite3.Connection | None = None, as_of: str | date | None = None,
-                  warehouse_source=None) -> dict:
+                  warehouse_source=None, mapping_file: str | None = None, grn_closure: str | None = None) -> dict:
     """Full load: read, validate, store sources, build ledger. Replaces any
     previously loaded dataset (synthetic and real data are never mixed).
 
@@ -135,7 +137,8 @@ def load_workbook(path: Path | str, conn: sqlite3.Connection | None = None, as_o
     through the same validation; the ledger logic is unchanged."""
     conn = conn or db.connect()
     db.migrate(conn)
-    wb = read_workbook(path)
+    mapping_name = mapping_file or "mapping.yaml"
+    wb = read_workbook(path, config.mapping(mapping_name))
     if warehouse_source is not None:
         wb.tables.update(warehouse_source.read_tables())
     tables = validate(wb)
@@ -150,7 +153,8 @@ def load_workbook(path: Path | str, conn: sqlite3.Connection | None = None, as_o
             [tuple(r.get(c) for c in allc) for r in tables[table]],
         )
 
-    facts = build_line_facts(tables, int(settings.get("default_validity_days", 10)))
+    grn_closure = grn_closure or str(settings.get("grn_closure", "first_grn"))
+    facts = build_line_facts(tables, int(settings.get("default_validity_days", 10)), grn_closure)
     ledger_rows, event_rows = [], []
     for line_id, (l, h, f, warehouse) in facts.items():
         res = evaluate(f, as_of_d)
@@ -179,6 +183,8 @@ def load_workbook(path: Path | str, conn: sqlite3.Connection | None = None, as_o
         "as_of": as_of_d.isoformat(),
         "po_count": str(len(tables["purchase_order"])),
         "line_count": str(len(ledger_rows)),
+        "mapping": mapping_name,
+        "grn_closure": grn_closure,
     }
     if wb.synthetic and wb.synthetic_info.get("remarks_mode"):
         meta["remarks_mode"] = wb.synthetic_info["remarks_mode"]

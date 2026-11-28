@@ -26,14 +26,48 @@ sys.path.insert(0, str(BACKEND))
 MEASURES = ["raised", "accepted", "pending", "lost"]
 
 
+def _blank(s: pd.Series) -> pd.Series:
+    return s.isna() | s.astype("string").str.strip().eq("").fillna(True)
+
+
 def _sheet(xl: dict, mapping: dict, table: str) -> pd.DataFrame:
+    """Rows of one table, applying the mapping's declared row-membership rules
+    for flat layouts (only_if_source_blank, skip_if_blank). Identical repeats
+    need no handling here: every dedupe below keeps the first row."""
     spec = mapping["tables"][table]
     df = xl.get(spec["sheet"])
     if df is None:
         return pd.DataFrame(columns=list(spec["columns"].values()))
     df = df.rename(columns=lambda c: str(c).strip())
+    for c in spec.get("only_if_source_blank", []):
+        if c in df.columns:
+            df = df[_blank(df[c])]
     cols = {k: v for k, v in spec["columns"].items() if k in df.columns}
-    return df[list(cols)].rename(columns=cols)
+    out = df[list(cols)].rename(columns=cols)
+    skip = [f for f in spec.get("skip_if_blank", []) if f in out.columns]
+    if skip:
+        keep = ~pd.concat([_blank(out[f]) for f in skip], axis=1).all(axis=1)
+        out = out[keep]
+    out = out.copy()
+    for f in OPTIONAL.get(table, ()):  # optional fields a mapping may leave out
+        if f not in out.columns:
+            out[f] = pd.NA
+    return out
+
+
+OPTIONAL = {
+    "purchase_order": ("buyer_warehouse", "source_warehouse", "validity_date", "po_status", "cancelled_date"),
+    "fulfilment": ("source_warehouse",),
+    "appointment": ("booked_date",),
+    "grn": ("qty_accepted", "qty_rejected"),
+    "rejection": ("qty_rejected",),
+}
+
+
+def _qty_ok(s: pd.Series) -> pd.Series:
+    """Blank, or a whole number >= 0 (text like '12 cs' is invalid)."""
+    n = pd.to_numeric(s, errors="coerce")
+    return _blank(s) | (n.notna() & (n >= 0) & (n % 1 == 0))
 
 
 def _key(s: pd.Series) -> pd.Series:
@@ -48,8 +82,9 @@ def _monday(s: pd.Series) -> pd.Series:
     return (d - pd.to_timedelta(d.dt.weekday, unit="D")).dt.strftime("%Y-%m-%d").fillna("Unassigned")
 
 
-def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10) -> pd.DataFrame:
-    mapping = yaml.safe_load((BACKEND / "config" / "mapping.yaml").read_text(encoding="utf-8"))
+def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10, mapping_name: str = "mapping.yaml",
+                    grn_closure: str = "first_grn") -> pd.DataFrame:
+    mapping = yaml.safe_load((BACKEND / "config" / mapping_name).read_text(encoding="utf-8"))
     xl = pd.read_excel(workbook, sheet_name=None, engine="openpyxl")
     asof = pd.Timestamp(as_of)
 
@@ -82,8 +117,8 @@ def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10)
     g["val"] = pd.to_numeric(g["value_accepted"], errors="coerce")
     g["d"] = pd.to_datetime(g["grn_date"], errors="coerce")
     for q in ("qty_accepted", "qty_rejected"):
-        v = pd.to_numeric(g[q], errors="coerce")
-        g = g[v.isna() | (v >= 0)]
+        if q in g:
+            g = g[_qty_ok(g[q])]
     g = g[g["val"].notna() & (g["val"] >= 0) & g["d"].notna() & (g["d"] <= asof)].copy()
     g["acc"] = (g["val"] * 100).round().astype("int64")
     ga = g.groupby(["po_id", "sku"]).agg(accepted=("acc", "sum"), grn_date=("d", "max")).reset_index()
@@ -93,7 +128,7 @@ def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10)
     r = _sheet(xl, mapping, "rejection")
     r["po_id"], r["sku"] = _key(r["po_id"]), _key(r["sku"])
     r["d"] = pd.to_datetime(r["rejected_date"], errors="coerce")
-    r = r[r["d"].notna() & (r["d"] <= asof)]
+    r = r[r["d"].notna() & (r["d"] <= asof) & _qty_ok(r["qty_rejected"])]
     rej_keys = set(zip(r["po_id"], r["sku"]))
     l["rejected"] = [(p, s) in rej_keys for p, s in zip(l["po_id"], l["sku"])]
 
@@ -108,7 +143,13 @@ def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10)
     validity = pd.to_datetime(l["validity_date"], errors="coerce").fillna(po_date + timedelta(days=default_validity_days))
     cancelled = (l["po_status"].astype("string").str.strip().str.lower() == "cancelled").fillna(False) | \
                 (pd.to_datetime(l["cancelled_date"], errors="coerce") <= asof).fillna(False)
-    closed = l["grn_date"].notna() | cancelled | l["rejected"] | (asof > validity).fillna(False)
+    has_grn = l["grn_date"].notna()
+    past_validity = (asof > validity).fillna(False)
+    if grn_closure == "all_grns_within_validity":
+        grn_closes = has_grn & ((l["accepted"] >= l["raised"]) | past_validity)
+    else:
+        grn_closes = has_grn
+    closed = grn_closes | cancelled | (l["rejected"] & ~has_grn) | past_validity
     gap = l["raised"] - l["accepted"]
     l["pending"] = gap.where(~closed, 0)
     l["lost"] = gap.where(closed, 0)
@@ -119,9 +160,12 @@ def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10)
     return l[["po_line_id", "po_id", "channel", "warehouse", "buyer_warehouse", "week_po", "week_appointment", "week_grn"] + MEASURES]
 
 
-def reconcile(conn: sqlite3.Connection, workbook: Path, as_of: str) -> list[str]:
+def reconcile(conn: sqlite3.Connection, workbook: Path, as_of: str, mapping_name: str | None = None,
+              grn_closure: str | None = None) -> list[str]:
     from app import bridge as B
-    exp = expected_ledger(workbook, as_of)
+    meta = {r[0]: r[1] for r in conn.execute("SELECT key, value FROM dataset_meta")}
+    exp = expected_ledger(workbook, as_of, mapping_name=mapping_name or meta.get("mapping", "mapping.yaml"),
+                          grn_closure=grn_closure or meta.get("grn_closure", "first_grn"))
     diffs: list[str] = []
 
     led = pd.read_sql("SELECT po_line_id, raised_paise raised, accepted_paise accepted, "
@@ -179,7 +223,8 @@ def main():
     as_of = a.as_of or meta["as_of"]
     diffs = reconcile(conn, wb, as_of)
     t = pd.read_sql("SELECT SUM(raised_paise) r, SUM(accepted_paise) a, SUM(pending_paise) p, SUM(lost_paise) l FROM ledger", conn).iloc[0]
-    print(f"Workbook: {wb.name}   as of {as_of}   ({meta['dataset_kind']} data)")
+    print(f"Workbook: {wb.name}   as of {as_of}   ({meta['dataset_kind']} data, mapping {meta.get('mapping', 'mapping.yaml')}, "
+          f"grn_closure {meta.get('grn_closure', 'first_grn')})")
     print(f"Raised {t.r / 100:,.2f} = Accepted {t.a / 100:,.2f} + Pending {t.p / 100:,.2f} + Lost {t.l / 100:,.2f}")
     if diffs:
         print(f"RECONCILIATION FAILED: {len(diffs)} difference(s)")

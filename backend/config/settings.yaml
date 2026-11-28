@@ -10,6 +10,13 @@ week_basis: po_date
 # as-of date in the _SYNTHETIC sheet, which is used when this is "today".
 as_of: today
 
+# When does a line with a GRN close?
+#   first_grn                 at its first GRN (default; DECISIONS D4)
+#   all_grns_within_validity  stays open (pending) for more GRNs until it is fully
+#                             accepted or the PO validity ends; then lost = the gap
+# Open question for SuperYou: partial deliveries and several GRNs per PO.
+grn_closure: first_grn
+
 # Used only when a PO has no expiry/validity date in the source.
 default_validity_days: 10
 

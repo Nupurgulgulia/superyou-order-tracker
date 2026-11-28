@@ -1,0 +1,114 @@
+# Mapping variant for a FLAT, single-sheet export (one row per PO line, header
+# fields repeated on every row, one extra row per additional GRN).
+# Used by the messy-data stress test (scripts/generate_messy.py). Column names
+# describe that SYNTHETIC workbook, not SuperYou's real export.
+#
+# Flat-layout options (see app/ingest.py read_workbook):
+#   merge_identical_repeats  identical repeated rows are merged into the first
+#                            (reported as "merged_repeats"; rows that differ are
+#                            kept and fail the duplicate checks instead)
+#   skip_if_blank            a row with all these canonical fields empty is not a
+#                            record of this table (e.g. a line row with no GRN)
+#   only_if_source_blank     a row belongs to this table only if these source
+#                            columns are empty (a refusal with no GRN number)
+
+synthetic_marker_sheet: "_SYNTHETIC"
+
+tables:
+  purchase_order:
+    sheet: "Orders Export"
+    required: [po_id, buyer, channel, po_date]
+    merge_identical_repeats: true
+    columns:
+      "PO No": po_id
+      "Buyer Name": buyer
+      "Platform": channel
+      "Deliver To DC": buyer_warehouse
+      "Ship From WH": source_warehouse
+      "PO Dt": po_date
+      "Need By": requested_delivery_date
+      "Valid Till": validity_date
+      "PO State": po_status
+      "Cancelled Dt": cancelled_date
+
+  po_line:
+    sheet: "Orders Export"
+    required: [po_id, sku, qty_ordered, unit_price]
+    merge_identical_repeats: true
+    columns:
+      "PO No": po_id
+      "Item Code": sku
+      "Item Name": sku_name
+      "Qty Ordered": qty_ordered
+      "Rate": unit_price
+
+  fulfilment:
+    sheet: "Orders Export"
+    required: [po_id, sku]
+    merge_identical_repeats: true
+    skip_if_blank: [qty_reserved, qty_dispatched]
+    columns:
+      "PO No": po_id
+      "Item Code": sku
+      "Ship From WH": source_warehouse
+      "Reserved": qty_reserved
+      "Reserved Dt": reserved_date
+      "Dispatched": qty_dispatched
+      "Dispatch Dt": dispatch_date
+
+  shipment:
+    sheet: "Orders Export"
+    required: [po_id]
+    merge_identical_repeats: true
+    skip_if_blank: [dispatch_ts]
+    columns:
+      "PO No": po_id
+      "Dispatch Dt": dispatch_ts
+      "Delivered On": delivered_ts
+
+  appointment:
+    sheet: "Orders Export"
+    required: [po_id, appointment_date]
+    merge_identical_repeats: true
+    skip_if_blank: [appointment_date]
+    columns:
+      "PO No": po_id
+      "Appt Dt": appointment_date
+
+  grn:
+    sheet: "Orders Export"
+    required: [grn_no, po_id, sku, grn_date, value_accepted]
+    merge_identical_repeats: true
+    skip_if_blank: [grn_no]
+    columns:
+      "GRN No": grn_no
+      "PO No": po_id
+      "Item Code": sku
+      "GRN Dt": grn_date
+      "GRN Qty": qty_accepted
+      "GRN Amt": value_accepted
+      "Rejected Qty": qty_rejected
+      "Reject Reason": rejection_code
+
+  rejection:
+    sheet: "Orders Export"
+    required: [po_id, sku, rejected_date]
+    merge_identical_repeats: true
+    only_if_source_blank: ["GRN No"]
+    skip_if_blank: [qty_rejected]
+    columns:
+      "PO No": po_id
+      "Item Code": sku
+      "Delivered On": rejected_date
+      "Rejected Qty": qty_rejected
+      "Reject Reason": rejection_code
+
+  remark:
+    sheet: "Orders Export"
+    required: [po_id, text]
+    merge_identical_repeats: true
+    skip_if_blank: [text]
+    columns:
+      "PO No": po_id
+      "Delivered On": date
+      "Remarks": text

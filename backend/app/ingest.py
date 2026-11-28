@@ -125,6 +125,19 @@ def read_workbook(path: Path | str, mapping: dict | None = None) -> ParsedWorkbo
     issues: list[Issue] = []
     tables: dict[str, list[dict]] = {}
     known_sheets = {marker}
+    for df in raw.values():
+        df.columns = [str(c).strip() for c in df.columns]
+    # A sheet may feed several tables (flat, single-sheet exports). A column
+    # is "unmapped" only if no table reads it from that sheet.
+    used: dict[str, set] = {}
+    for spec in mapping["tables"].values():
+        used.setdefault(spec["sheet"], set()).update(spec["columns"])
+    for sheet, cols_used in used.items():
+        if sheet in raw:
+            for c in raw[sheet].columns:
+                if c not in cols_used:
+                    issues.append(Issue(INFO, "unmapped_column", f"Column '{c}' in sheet '{sheet}' is not in the mapping.",
+                                        "Column ignored. Add it to the mapping file if it is needed.", sheet))
     for table, spec in mapping["tables"].items():
         sheet = spec["sheet"]
         known_sheets.add(sheet)
@@ -136,11 +149,6 @@ def read_workbook(path: Path | str, mapping: dict | None = None) -> ParsedWorkbo
             tables[table] = []
             continue
         df = raw[sheet]
-        df.columns = [str(c).strip() for c in df.columns]
-        for c in df.columns:
-            if c not in cols:
-                issues.append(Issue(INFO, "unmapped_column", f"Column '{c}' in sheet '{sheet}' is not in mapping.yaml.",
-                                    "Column ignored. Add it to mapping.yaml if it is needed.", sheet))
         missing_required = [canon for canon in spec.get("required", []) if canon not in {cols[c] for c in df.columns if c in cols}]
         if missing_required:
             issues.append(Issue(ERROR, "missing_required_column",
@@ -148,11 +156,35 @@ def read_workbook(path: Path | str, mapping: dict | None = None) -> ParsedWorkbo
                                 "Whole sheet skipped.", sheet))
             tables[table] = []
             continue
-        rows = []
+        # Flat-layout options (all optional; see config/mapping_flat.yaml):
+        #   only_if_source_blank: source columns that must be empty for a row to
+        #     belong to this table (e.g. a rejection with no GRN number)
+        #   skip_if_blank: canonical fields; a row with all of them empty is not
+        #     a record of this table (e.g. a line row with no GRN)
+        #   merge_identical_repeats: identical repeated rows (a header repeated on
+        #     every line) are merged into one, and reported
+        only_blank = [c for c in spec.get("only_if_source_blank", []) if c in df.columns]
+        skip_blank = spec.get("skip_if_blank", [])
+        rows, seen, merged = [], {}, []
         for i, rec in enumerate(df.to_dict("records")):
+            if any(not _blank(rec.get(c)) for c in only_blank):
+                continue
             row = {canon: rec.get(src) for src, canon in cols.items() if src in df.columns}
+            if skip_blank and all(_blank(row.get(f)) for f in skip_blank):
+                continue
+            if spec.get("merge_identical_repeats"):
+                sig = tuple((k, None if _blank(v) else str(v)) for k, v in sorted(row.items()))
+                if sig in seen:
+                    merged.append((i + 2, seen[sig]))
+                    continue
+                seen[sig] = i + 2
             row["src_file"], row["src_sheet"], row["src_row"] = path.name, sheet, i + 2  # header is row 1
             rows.append(row)
+        if merged:
+            listed = ", ".join(f"{a}->{b}" for a, b in merged[:40]) + (" ..." if len(merged) > 40 else "")
+            issues.append(Issue(INFO, "merged_repeats", f"{len(merged)} identical repeated row(s) for {table} in sheet '{sheet}' "
+                                f"(flat layout) were merged into the first occurrence: {listed}.",
+                                "Merged, not dropped: the values are identical.", sheet))
         tables[table] = rows
     for s in raw:
         if s not in known_sheets:
@@ -330,10 +362,23 @@ def validate(wb: ParsedWorkbook) -> dict[str, list[dict]]:
                            f"GRN value {v / 100:,.2f} is above ordered value {line_ids[k]['value_ordered_paise'] / 100:,.2f} for {k[1]}.",
                            "Kept as reported; lost value on this line is negative. Check the source.", po_id=k[0], src_sheet=g["src_sheet"], src_row=g["src_row"]))
     out["grn"] = grns
+    per_line: dict[tuple, list] = {}
+    for g in grns:
+        per_line.setdefault((g["po_id"], g["sku"]), []).append(g)
+    for (po, sku), gs in per_line.items():
+        if len(gs) > 1:
+            I.append(Issue(INFO, "multiple_grns", f"{len(gs)} GRNs for {po} / {sku} ({', '.join(str(g.get('grn_no')) for g in gs)}).",
+                           "All GRNs dated on or before the as-of date are summed as accepted value; closure follows "
+                           "settings.yaml grn_closure.", po_id=po, src_sheet=gs[1]["src_sheet"], src_row=gs[1]["src_row"]))
 
     rej = stage_rows("rejection", ("qty_rejected",), ("rejected_date",))
     for r in rej:
         r["rejection_code"] = text(r.get("rejection_code"))
+        if (r["po_id"], r["sku"]) not in per_line:
+            I.append(Issue(INFO, "rejection_without_grn", f"{r['po_id']} / {r['sku']} was refused with no GRN (code {r['rejection_code'] or 'none'}).",
+                           "Line closes as fully rejected; the whole value is lost.", po_id=r["po_id"], **at(r)))
+        if r.get("rejected_date") is None:
+            I.append(Issue(WARNING, "missing_date", "Rejection has no date.", "Rejection ignored until it has a date.", po_id=r["po_id"], **at(r)))
     out["rejection"] = rej
 
     rmk = stage_rows("remark", (), ("date",), key_sku=False)

@@ -60,6 +60,11 @@ CLOSE_CANCELLED = "cancelled"
 CLOSE_REJECTED = "fully rejected"
 CLOSE_EXPIRED = "expired"
 
+# settings.yaml grn_closure
+GRN_FIRST = "first_grn"                           # a line closes at its first GRN
+GRN_ALL_IN_VALIDITY = "all_grns_within_validity"  # open for more GRNs until fully accepted or validity ends
+GRN_CLOSURES = (GRN_FIRST, GRN_ALL_IN_VALIDITY)
+
 
 @dataclass
 class Grn:
@@ -114,6 +119,7 @@ class LineFacts:
     inbound_expected_date: date | datetime | str | None = None
     inbound_received_date: date | datetime | str | None = None
     qty_inbound: int | None = None
+    grn_closure: str = GRN_FIRST
 
 
 @dataclass
@@ -209,15 +215,21 @@ def evaluate(f: LineFacts, as_of: date) -> LineResult:
     cancelled_on = _d(f.cancelled_date)
     validity = _d(f.validity_date)
     close_reason, close_date = None, None
-    if grns:
-        close_reason, close_date = CLOSE_GRN, max(_d(g.grn_date) for g in grns)
+    fully_accepted = accepted >= int(f.value_ordered_paise)
+    past_validity = bool(validity and as_of > validity)
+    if grns and (f.grn_closure != GRN_ALL_IN_VALIDITY or fully_accepted or past_validity):
+        last_grn = max(_d(g.grn_date) for g in grns)
+        close_reason = CLOSE_GRN
+        close_date = max(last_grn, validity + timedelta(days=1)) if (f.grn_closure == GRN_ALL_IN_VALIDITY and not fully_accepted) else last_grn
+    elif grns:
+        pass  # all_grns_within_validity: still inside validity, more GRNs may come; the gap stays pending
     # A cancellation date gates the status flag, so replaying an earlier
     # as-of date never sees a cancellation that had not happened yet.
     elif (f.is_cancelled and cancelled_on is None) or (cancelled_on and cancelled_on <= as_of):
         close_reason = CLOSE_CANCELLED
         close_date = cancelled_on if cancelled_on and cancelled_on <= as_of else _d(f.po_date)
         add(CANCELLED, close_date, sheet=s.get("purchase_order", (None, None))[0], row=s.get("purchase_order", (None, None))[1])
-    elif rejections:
+    elif rejections and not grns:
         close_reason, close_date = CLOSE_REJECTED, max(_d(r.rejected_date) for r in rejections)
     elif validity and as_of > validity:
         close_reason, close_date = CLOSE_EXPIRED, validity + timedelta(days=1)
