@@ -56,7 +56,11 @@ Loading replaces the previous dataset (synthetic and real data are never mixed) 
 
 | Script | Purpose |
 |---|---|
-| `scripts/reconcile.py` | Recomputes the bridge from raw Excel with plain pandas and fails on any difference, even one paisa |
+| `scripts/reconcile.py` | Recomputes the bridge from raw Excel with plain pandas and fails on any difference, even one paisa. Covers every week basis, channel, and both warehouse meanings (SuperYou dispatching and buyer) |
+| `scripts/load.py --messy` | Loads the messy flat stress-test workbook (`generate_messy.py`, mapping `mapping_flat.yaml`). Add `--grn-closure first_grn\|all_grns_within_validity` to switch the closure rule |
+| `scripts/compare_taggers.py` | Rule-based vs LLM tagger accuracy side by side on synthetic data (`--mock` uses an offline stand-in that is not a model) |
+| `scripts/build_baseline_kit.py` | Rebuilds the empty manual-baseline template in `docs/baseline-kit/` |
+| `scripts/e2e_setup.py` | Fresh copy of the demo database and its gold labels for the end-to-end tests |
 | `scripts/replay_risk.py` | Replays risk flags day by day using only facts known on each day; reports recall, precision, median lead time, and rupees flagged vs rupees later lost |
 | `scripts/tag.py` | Re-tags loss components. `--tagger structured\|keyword\|llm` names the last tagger in the chain. Human tags are never overwritten |
 | `scripts/accuracy.py` | Accuracy against a reviewed sample (`--sample path.csv`; template in [`docs/reviewed_sample_template.csv`](docs/reviewed_sample_template.csv)) |
@@ -64,7 +68,7 @@ Loading replaces the previous dataset (synthetic and real data are never mixed) 
 
 ## Risk rules
 
-The six rules live in [`backend/config/rules.yaml`](backend/config/rules.yaml). **Every threshold is a default, not calibrated.** The UI says so until `calibrated: true` is set after tuning on real data. Only open lines are flagged. Each flag stores the rule, a plain-language reason and the value at risk (the line's pending value).
+The seven rules live in [`backend/config/rules.yaml`](backend/config/rules.yaml). **Every threshold is a default, not calibrated.** The UI says so until `calibrated: true` is set after tuning on real data. Only open lines are flagged. Each flag stores the rule, a plain-language reason and the value at risk (the line's pending value).
 
 ## Loss causes and the taggers
 
@@ -74,13 +78,14 @@ The six rules live in [`backend/config/rules.yaml`](backend/config/rules.yaml). 
 
 ### The LLM tagger is off
 
-It runs only if all three are true:
+It runs only if all of these are true:
 
-1. `tagging.llm_enabled: true` in [`backend/config/settings.yaml`](backend/config/settings.yaml)
+1. `SUPERYOU_LLM_TAGGER=1` is set, or `tagging.llm_enabled: true` in [`backend/config/settings.yaml`](backend/config/settings.yaml)
 2. The API key variable (`ANTHROPIC_API_KEY` by default) is set
 3. The run is started with `--allow-external`
+4. If the loaded data is **real**: `SUPERYOU_NDA_CLEARED_FOR_LLM=yes` is set (synthetic remarks need no clearance)
 
-Otherwise it raises an error and sends nothing. Confirm what the NDA allows before enabling it. To see exactly what would be sent (no rupee values, redacted text, nothing written), run this from `backend/`:
+Otherwise it raises an error and sends nothing. No API key was available when this was built, so the path is tested with an offline mock; real LLM accuracy has not been measured. Confirm what the NDA allows before enabling it. To see exactly what would be sent (no rupee values, redacted text, nothing written), run this from `backend/`:
 
 ```powershell
 python scripts/tag.py --tagger llm --dry-run
@@ -97,9 +102,51 @@ The shipped provider uses the official `anthropic` Python SDK. It is not install
 
 The hosted demo serves **synthetic data only** and is **read-only**: review is disabled. Vercel builds the React app from `frontend/` as static files, and `api/index.py` runs the FastAPI app as a Python function with only FastAPI and PyYAML installed (root `requirements.txt`). The function reads `deploy/synthetic_demo.db` plus precomputed `deploy/accuracy_report.json` and `deploy/risk_replay.json`. Rebuild all three with `python backend/scripts/build_demo_db.py`. The script runs the reconciliation and refuses to write anything except synthetic data.
 
+## End-to-end tests and screenshots
+
+Playwright tests (`frontend/e2e/`) load the built app against a fresh copy of the synthetic demo database. They check:
+
+- Week figures equal the API, and the bridge balances;
+- every headline figure's PO list sums to that figure;
+- the Order screen's status path, lines, remarks, risk flags and evidence;
+- the At risk ordering;
+- Cause totals equal Week lost value;
+- a review action changes a tag and updates the accuracy report;
+- the planted Data Quality issues;
+- the synthetic badge on every screen;
+- keyboard navigation.
+
+From `frontend/` (build first):
+
+```powershell
+npm run build
+```
+
+```powershell
+$env:PYTHON = "$env:USERPROFILE\.venvs\superyou-tracker\Scripts\python.exe"; npm run e2e
+```
+
+`$env:SCREENSHOTS = "1"; npm run screenshots` refreshes [`docs/screenshots/`](docs/screenshots/) at desktop (1280 px) and tablet (768 px) width. It fails if any screen scrolls sideways.
+
+## Manufacturer leg, warehouse switch and warehouse adapter
+
+- **Manufacturer leg.** The Order screen shows three stages ahead of the outbound path: *Manufacturer dispatched*, *In transit to warehouse*, *Received at SuperYou warehouse*. They come from the optional `Inbound` sheet. These stages are an assumption to confirm with SuperYou. A line stuck at this leg raises the `inbound_late` risk flag.
+- **Warehouse switch.** On the Week screen, choose whether "warehouse" means the SuperYou dispatching warehouse or the buyer warehouse. The bridge balances, and reconciles, under both.
+- **Warehouse adapter.** [`app/warehouse_source.py`](backend/app/warehouse_source.py) is a read-only adapter interface plus a file stub. A real warehouse system plugs in through `load_workbook(..., warehouse_source=...)` without touching the ledger.
+
+## Real-data readiness
+
+- **Flat exports.** Single-sheet exports load through a mapping variant such as [`config/mapping_flat.yaml`](backend/config/mapping_flat.yaml). Repeated header rows are merged and reported; rows that differ fail the duplicate checks.
+- **Closure rule.** `settings.yaml grn_closure` picks `first_grn` (default) or `all_grns_within_validity`.
+- **Baseline kit.** [`docs/baseline-kit/`](docs/baseline-kit/) holds an empty formula template, a step-by-step guide to the manual four-week baseline, and the checklist of columns to confirm with SuperYou.
+
 ## CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the backend tests, loads synthetic data, and runs the reconciliation, risk replay and accuracy report. It also checks that the LLM tagger refuses to run when it is not enabled, then runs the frontend tests and build.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) has three jobs:
+
+- **backend:** the unit tests; the messy workbook reconciled under both closure rules; synthetic data with hard remarks; the reconciliation, risk replay and accuracy report; the mock tagger comparison; and a check that the LLM tagger refuses to run when it is not enabled.
+- **frontend:** the unit tests and the build.
+- **e2e:** the Playwright tests against the built app.
 
 ## Plugging in the real Excel
 
