@@ -144,11 +144,14 @@ function PoView({ poId }: { poId: string }) {
           )}
         </section>
         <section className="card p-5">
-          <h2 className="section-title mb-3">Appointments and shipments</h2>
-          {po.appointments.length === 0 && po.shipments.length === 0 ? <Empty>No appointment or shipment recorded yet.</Empty> : (
+          <h2 className="section-title mb-3">Inbound, appointments and shipments</h2>
+          {po.appointments.length === 0 && po.shipments.length === 0 && po.inbound.length === 0 ? <Empty>No appointment or shipment recorded yet.</Empty> : (
             <ul className="space-y-2 text-sm">
               {po.appointments.map((a, i) => (
                 <li key={`a${i}`}>{i === 0 ? "Appointment set" : "Rescheduled to"} <strong>{date(a.appointment_date)}</strong>{a.slot ? `, ${a.slot}` : ""} <span className="text-ink-muted">(booked {date(a.booked_date)})</span> <SourceTrail t={a} /></li>
+              ))}
+              {po.inbound.map((r, k) => (
+                <li key={`i${k}`}>From manufacturer {r.manufacturer ?? "unknown"} ({r.sku}): dispatched {date(r.cm_dispatch_date)}, expected {date(r.expected_receipt_date)}, {r.received_date ? `received ${date(r.received_date)}` : "not yet received"} <SourceTrail t={r} /></li>
               ))}
               {po.shipments.map((s) => (
                 <li key={s.shipment_id}>Shipment <strong>{s.shipment_id}</strong> by {s.transporter}: dispatched {date(s.dispatch_ts)}, {s.delivered_ts ? `unloaded ${date(s.delivered_ts)}` : `ETA ${date(s.eta)}`} <SourceTrail t={s} /></li>
@@ -172,26 +175,39 @@ function Field({ k, v }: { k: string; v: unknown }) {
 }
 
 function StatusPath({ stages }: { stages: Stage[] }) {
+  const legs = Array.from(new Set(stages.map((s) => s.leg)));
   return (
-    <ol className="grid grid-cols-3 gap-3 md:grid-cols-5 xl:grid-cols-9">
-      {stages.map((s, i) => {
-        const full = s.reached_lines === s.total_lines && s.total_lines > 0;
-        const part = s.reached_lines > 0 && !full;
-        const state = full ? "Done" : part ? "Part" : "Not yet";
-        return (
-          <li key={s.status} className={`relative rounded-xl border p-3 ${full ? "border-ink bg-surface" : part ? "border-status-risk bg-status-risk-bg" : "border-dashed border-line bg-surface-alt"}`}>
-            <div className="flex items-center gap-2">
-              <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${full ? "bg-ink text-ink-inverse" : part ? "bg-status-risk text-ink-inverse" : "border border-line text-ink-muted"}`}>{full ? "✓" : part ? "◐" : i + 1}</span>
-              <span className="text-xs font-bold leading-tight">{s.status}</span>
-            </div>
-            <p className="mt-2 text-xs font-semibold">{state}{s.total_lines > 1 && s.reached_lines > 0 ? ` · ${s.reached_lines}/${s.total_lines} lines` : ""}</p>
-            <p className="text-xs text-ink-muted">{s.last_date ? (s.first_date !== s.last_date ? `${date(s.first_date)} – ${date(s.last_date)}` : date(s.last_date)) : "–"}</p>
-            {s.qty != null && <p className="text-xs num">{s.status === "Closed" ? "Accepted qty" : "Qty"} {qty(s.qty)}</p>}
-            {s.value_paise != null && <p className="text-xs font-semibold num">{s.status === "Closed" ? "Accepted " : ""}{rupees(s.value_paise)}</p>}
-          </li>
-        );
-      })}
-    </ol>
+    <div className="space-y-4">
+      {legs.map((leg) => (
+        <div key={leg}>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">
+            Leg: {leg}{leg.startsWith("manufacturer") && <span className="ml-2 font-normal normal-case">(assumed stages, to confirm with SuperYou)</span>}
+          </p>
+          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
+            {stages.filter((s) => s.leg === leg).map((s, i) => <StageCard key={s.status} s={s} i={i} />)}
+          </ol>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StageCard({ s, i }: { s: Stage; i: number }) {
+  const fromStock = s.applicable_lines === 0;
+  const full = !fromStock && s.reached_lines === s.applicable_lines && s.applicable_lines > 0;
+  const part = !fromStock && s.reached_lines > 0 && !full;
+  const state = fromStock ? "From stock" : full ? "Done" : part ? "Part" : "Not yet";
+  return (
+    <li className={`relative min-w-0 rounded-xl border p-3 ${full ? "border-ink bg-surface" : part ? "border-status-risk bg-status-risk-bg" : "border-dashed border-line bg-surface-alt"}`}>
+      <div className="flex items-start gap-2">
+        <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${full ? "bg-ink text-ink-inverse" : part ? "bg-status-risk text-ink-inverse" : "border border-line text-ink-muted"}`}>{full ? "✓" : part ? "◐" : fromStock ? "–" : i + 1}</span>
+        <span className="text-xs font-bold leading-tight break-words">{s.status}</span>
+      </div>
+      <p className="mt-2 text-xs font-semibold">{state}{!fromStock && s.applicable_lines > 1 && s.reached_lines > 0 ? ` · ${s.reached_lines}/${s.applicable_lines} lines` : ""}</p>
+      <p className="text-xs text-ink-muted">{s.last_date ? (s.first_date !== s.last_date ? `${date(s.first_date)} – ${date(s.last_date)}` : date(s.last_date)) : "–"}</p>
+      {s.qty != null && <p className="text-xs num">{s.status === "Closed" ? "Accepted qty" : "Qty"} {qty(s.qty)}</p>}
+      {s.value_paise != null && <p className="text-xs font-semibold num">{s.status === "Closed" ? "Accepted " : ""}{rupees(s.value_paise)}</p>}
+    </li>
   );
 }
 

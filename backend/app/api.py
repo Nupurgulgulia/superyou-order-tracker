@@ -1,12 +1,17 @@
 """FastAPI app. Read-only over source data; never writes to any source system.
 The only writes are review decisions on the tracker's own tables, and those
-are disabled on the hosted demo. Money is integer paise; the UI formats rupees."""
+are disabled on the hosted demo. Money is integer paise; the UI formats rupees.
+
+Every request gets its own SQLite connection, closed when the request ends.
+List endpoints cap their result size (MAX_LIMIT)."""
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
+from typing import Iterator
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -15,17 +20,26 @@ from . import bridge as bridge_mod
 from . import cause as cause_mod
 from . import config, db, risk_rules
 from .components import KIND_LABEL
-from .status_engine import MAIN_PATH
+from .status_engine import INBOUND_PATH, MAIN_PATH
 from .tagger import owners, reasons
 
-app = FastAPI(title="SuperYou Order Visibility and Lost-Value Tracker", version="0.2.0")
+app = FastAPI(title="SuperYou Order Visibility and Lost-Value Tracker", version="0.3.0")
 DEPLOY_DIR = Path(__file__).resolve().parents[2] / "deploy"
+MAX_LIMIT = 500
+WH_BASIS = Query("dispatch", pattern="^(dispatch|buyer)$")
 
 
-def conn():
+def get_conn() -> Iterator[sqlite3.Connection]:
     c = db.connect()
-    db.migrate(c)
-    return c
+    try:
+        db.migrate(c)
+        yield c
+    finally:
+        c.close()
+
+
+def cap(limit: int | None, default: int = MAX_LIMIT) -> int:
+    return max(1, min(int(limit or default), MAX_LIMIT))
 
 
 def meta_dict(c) -> dict:
@@ -40,8 +54,7 @@ def basis_or_default(basis: str | None) -> str:
 
 
 @app.get("/api/meta")
-def meta():
-    c = conn()
+def meta(c=Depends(get_conn)):
     m = meta_dict(c)
     weeks = {b: [r[0] for r in c.execute(f"SELECT DISTINCT {col} FROM ledger ORDER BY {col}")]
              for b, col in bridge_mod.WEEK_COL.items()}
@@ -53,6 +66,7 @@ def meta():
         "bases": list(config.WEEK_BASES),
         "channels": [r[0] for r in c.execute("SELECT DISTINCT channel FROM ledger ORDER BY 1")],
         "warehouses": [r[0] for r in c.execute("SELECT DISTINCT warehouse FROM ledger ORDER BY 1")],
+        "buyer_warehouses": [r[0] for r in c.execute("SELECT DISTINCT COALESCE(buyer_warehouse, 'Unknown') FROM ledger ORDER BY 1")],
         "buyers": [r[0] for r in c.execute("SELECT DISTINCT buyer FROM ledger WHERE buyer IS NOT NULL ORDER BY 1")],
         "weeks": weeks,
         "dq_counts": {r[0]: r[1] for r in c.execute("SELECT severity, COUNT(*) FROM dq_issue GROUP BY 1")},
@@ -64,23 +78,26 @@ def meta():
 
 
 @app.get("/api/bridge")
-def get_bridge(basis: str | None = None, channel: str | None = None, warehouse: str | None = None, week: str | None = None):
-    c, b = conn(), basis_or_default(basis)
-    out = bridge_mod.bridge(c, b, channel, warehouse, week)
-    out["value_at_risk"] = bridge_mod.value_at_risk(c, b, channel, warehouse, week)
+def get_bridge(basis: str | None = None, channel: str | None = None, warehouse: str | None = None, week: str | None = None,
+               warehouse_basis: str = WH_BASIS, c=Depends(get_conn)):
+    b = basis_or_default(basis)
+    out = bridge_mod.bridge(c, b, channel, warehouse, week, warehouse_basis=warehouse_basis)
+    out["value_at_risk"] = bridge_mod.value_at_risk(c, b, channel, warehouse, week, warehouse_basis=warehouse_basis)
     return out
 
 
 @app.get("/api/bridge/pos")
 def get_bridge_pos(measure: str = Query(..., pattern="^(raised|accepted|pending|lost)$"), basis: str | None = None,
-                   channel: str | None = None, warehouse: str | None = None, week: str | None = None):
-    pos = bridge_mod.pos_behind(conn(), measure, basis_or_default(basis), channel, warehouse, week)
-    return {"measure": measure, "total": sum(p["value"] for p in pos), "pos": pos}
+                   channel: str | None = None, warehouse: str | None = None, week: str | None = None,
+                   warehouse_basis: str = WH_BASIS, c=Depends(get_conn)):
+    pos = bridge_mod.pos_behind(c, measure, basis_or_default(basis), channel, warehouse, week, warehouse_basis=warehouse_basis)
+    # Total is computed over every PO; the list itself is capped.
+    return {"measure": measure, "total": sum(p["value"] for p in pos), "count": len(pos), "pos": pos[:MAX_LIMIT],
+            "truncated": len(pos) > MAX_LIMIT}
 
 
 @app.get("/api/pos")
-def search_pos(q: str = "", limit: int = 50):
-    c = conn()
+def search_pos(q: str = "", limit: int = 50, c=Depends(get_conn)):
     like = f"%{q.strip()}%"
     rows = c.execute(
         """SELECT po_id, MAX(buyer) buyer, MAX(channel) channel, MAX(warehouse) warehouse, MAX(po_date) po_date,
@@ -88,7 +105,7 @@ def search_pos(q: str = "", limit: int = 50):
                   COUNT(*) lines, SUM(closed) closed_lines,
                   SUM(CASE WHEN po_line_id IN (SELECT po_line_id FROM risk_flag) THEN 1 ELSE 0 END) flagged_lines
            FROM ledger WHERE po_id LIKE ? OR buyer LIKE ? OR sku LIKE ?
-           GROUP BY po_id ORDER BY po_date DESC, po_id DESC LIMIT ?""", (like, like, like, limit)).fetchall()
+           GROUP BY po_id ORDER BY po_date DESC, po_id DESC LIMIT ?""", (like, like, like, cap(limit, 50))).fetchall()
     return [dict(r) | {"outcome": po_outcome(dict(r))} for r in rows]
 
 
@@ -117,8 +134,7 @@ def status_label(line: dict, flags: list[dict]) -> str:
 
 
 @app.get("/api/pos/{po_id}")
-def get_po(po_id: str):
-    c = conn()
+def get_po(po_id: str, c=Depends(get_conn)):
     h = c.execute("SELECT * FROM purchase_order WHERE po_id = ?", (po_id,)).fetchone()
     if not h:
         raise HTTPException(404, f"PO {po_id} not found")
@@ -130,6 +146,8 @@ def get_po(po_id: str):
     for r in c.execute("SELECT c.*, t.owner, t.reason, t.status, t.evidence_text, t.method, t.tagger FROM loss_component c "
                        "JOIN ledger l USING (po_line_id) LEFT JOIN loss_tag t USING (component_id) WHERE l.po_id = ?", (po_id,)):
         comps.setdefault(r["po_line_id"], []).append(dict(r) | {"kind_label": KIND_LABEL.get(r["kind"], r["kind"])})
+    inbound = [dict(r) for r in c.execute("SELECT * FROM inbound WHERE po_id = ? ORDER BY sku, id", (po_id,))]
+    inbound_lines = {f"{r['po_id']}|{r['sku']}" for r in inbound}
     by_line: dict[str, list] = {}
     for e in events:
         by_line.setdefault(e["po_line_id"], []).append(e)
@@ -139,8 +157,9 @@ def get_po(po_id: str):
         l["status_label"] = status_label(l, l["flags"])
         l["loss_components"] = comps.get(l["po_line_id"], [])
 
-    # PO-level status path: for each main stage, the latest date reached and
-    # the quantity / value summed over lines that reached it.
+    # PO-level status path: for each stage, the latest date reached and the
+    # quantity / value summed over lines that reached it. Inbound stages apply
+    # only to lines replenished from the manufacturer.
     stages = []
     for status in MAIN_PATH:
         hits = [e for e in events if e["status"] == status]
@@ -151,6 +170,8 @@ def get_po(po_id: str):
         qty = sum((e["qty"] or 0) for e in latest_per_line.values()) if any(e["qty"] is not None for e in hits) else None
         val = sum((e["value_paise"] or 0) for e in latest_per_line.values()) if any(e["value_paise"] is not None for e in hits) else None
         stages.append({"status": status, "reached_lines": len(line_ids), "total_lines": len(lines),
+                       "applicable_lines": len(inbound_lines) if status in INBOUND_PATH else len(lines),
+                       "leg": "manufacturer to SuperYou warehouse" if status in INBOUND_PATH else "SuperYou warehouse to buyer",
                        "first_date": min((e["timestamp"] for e in hits), default=None),
                        "last_date": max((e["timestamp"] for e in hits), default=None),
                        "qty": qty, "value_paise": val})
@@ -164,7 +185,7 @@ def get_po(po_id: str):
     all_flags = [f for l in lines for f in l["flags"]]
     return {
         "header": dict(h), "lines": lines, "stages": stages, "side_events": side,
-        "appointments": appts, "shipments": shipments, "remarks": remarks,
+        "appointments": appts, "shipments": shipments, "remarks": remarks, "inbound": inbound,
         "totals": totals, "balances": totals["raised"] == totals["accepted"] + totals["pending"] + totals["lost"],
         "outcome": po_outcome(summary),
         "risk": {"flags": all_flags, "value_at_risk_paise": sum(l["pending_paise"] for l in lines if l["flags"]),
@@ -175,9 +196,10 @@ def get_po(po_id: str):
 
 @app.get("/api/risk")
 def get_risk(basis: str | None = None, channel: str | None = None, warehouse: str | None = None, week: str | None = None,
-             buyer: str | None = None, rule: str | None = None, label: str | None = None):
+             buyer: str | None = None, rule: str | None = None, label: str | None = None, limit: int = MAX_LIMIT,
+             c=Depends(get_conn)):
     """At-risk worklist: open lines with flags, sorted by value then days to appointment."""
-    c, b = conn(), basis_or_default(basis)
+    b = basis_or_default(basis)
     where, params = bridge_mod._where(b, channel, warehouse, week, buyer)
     rows = [dict(r) for r in c.execute(f"SELECT * FROM ledger{where}{' AND ' if where else ' WHERE '}closed = 0", params)]
     flags = flags_by_line(c)
@@ -198,7 +220,7 @@ def get_risk(basis: str | None = None, channel: str | None = None, warehouse: st
     big = 10 ** 6
     items.sort(key=lambda i: (-i["value_at_risk_paise"], i["days_to_appointment"] if i["days_to_appointment"] is not None else big))
     rules_cfg = risk_rules.load_rules()
-    return {"items": items, "value_at_risk_paise": sum(i["value_at_risk_paise"] for i in items), "lines": len(items),
+    return {"items": items[:cap(limit)], "value_at_risk_paise": sum(i["value_at_risk_paise"] for i in items), "lines": len(items),
             "pos": len({i["po_id"] for i in items}), "calibrated": risk_rules.is_calibrated(),
             "rules": [{"id": k, "label": v["label"], "description": v.get("description", ""), "severity": v.get("severity", 1),
                        "thresholds": {kk: vv for kk, vv in v.items() if kk not in ("id", "label", "description", "severity", "enabled")}}
@@ -213,20 +235,26 @@ def get_taxonomy():
 
 @app.get("/api/cause")
 def get_cause(basis: str | None = None, channel: str | None = None, warehouse: str | None = None, week: str | None = None,
-              buyer: str | None = None):
-    return cause_mod.summary(conn(), basis_or_default(basis), channel, warehouse, week, buyer)
+              buyer: str | None = None, c=Depends(get_conn)):
+    return cause_mod.summary(c, basis_or_default(basis), channel, warehouse, week, buyer)
 
 
 @app.get("/api/cause/components")
 def get_cause_components(basis: str | None = None, channel: str | None = None, warehouse: str | None = None,
                          week: str | None = None, buyer: str | None = None, owner: str | None = None,
-                         reason: str | None = None, kind: str | None = None):
-    return cause_mod.components(conn(), basis_or_default(basis), channel, warehouse, week, buyer, owner, reason, kind)
+                         reason: str | None = None, kind: str | None = None, limit: int = MAX_LIMIT, c=Depends(get_conn)):
+    out = cause_mod.components(c, basis_or_default(basis), channel, warehouse, week, buyer, owner, reason, kind)
+    out["count"] = len(out["components"])
+    out["components"] = out["components"][:cap(limit)]
+    return out
 
 
 @app.get("/api/review-queue")
-def get_review_queue(status: str = "needs_review", owner: str | None = None, reason: str | None = None, kind: str | None = None):
-    return cause_mod.review_queue(conn(), status, owner, reason, kind)
+def get_review_queue(status: str = "needs_review", owner: str | None = None, reason: str | None = None, kind: str | None = None,
+                     limit: int = MAX_LIMIT, c=Depends(get_conn)):
+    out = cause_mod.review_queue(c, status, owner, reason, kind)
+    out["items"] = out["items"][:cap(limit)]
+    return out
 
 
 class ReviewBody(BaseModel):
@@ -237,21 +265,20 @@ class ReviewBody(BaseModel):
 
 
 @app.post("/api/tags/{tag_id}/review")
-def post_review(tag_id: int, body: ReviewBody):
+def post_review(tag_id: int, body: ReviewBody, c=Depends(get_conn)):
     if config.read_only_demo():
         raise HTTPException(403, "Review is disabled on the hosted demo")
     try:
-        return cause_mod.review(conn(), tag_id, body.action, body.owner, body.reason, body.note)
+        return cause_mod.review(c, tag_id, body.action, body.owner, body.reason, body.note)
     except cause_mod.ReviewError as e:
         raise HTTPException(400, str(e)) from e
 
 
 @app.get("/api/accuracy")
-def get_accuracy():
+def get_accuracy(c=Depends(get_conn)):
     """Accuracy against the reviewed sample (settings.yaml accuracy_sample).
     The sample is read only for this report, never loaded into tables. The
     hosted demo serves a report precomputed at build time."""
-    c = conn()
     path = (config.BACKEND_DIR / config.settings().get("accuracy_sample", "")).resolve()
     if path.is_file():
         return acc.report(c, acc.load_sample(path), path.name)
@@ -263,10 +290,10 @@ def get_accuracy():
 
 
 @app.get("/api/data-quality")
-def data_quality():
-    c = conn()
+def data_quality(limit: int = MAX_LIMIT, c=Depends(get_conn)):
     return [dict(r) for r in c.execute(
-        "SELECT * FROM dq_issue ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, id")]
+        "SELECT * FROM dq_issue ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, id LIMIT ?",
+        (cap(limit),))]
 
 
 # Serve the built frontend when present (one-command run).

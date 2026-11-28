@@ -189,6 +189,8 @@ def strip_future(f: LineFacts, d: date) -> LineFacts:
     if not k(g.dispatch_date): g.qty_dispatched, g.dispatch_date = None, None  # noqa: E701
     if not k(g.transit_ts): g.transit_ts = None  # noqa: E701
     if not k(g.delivered_ts): g.delivered_ts = None  # noqa: E701
+    if not k(g.inbound_dispatch_date): g.inbound_dispatch_date = None  # noqa: E701
+    if not k(g.inbound_received_date): g.inbound_received_date = None  # noqa: E701
     if not k(g.cancelled_date): g.cancelled_date, g.is_cancelled = None, False  # noqa: E701
     g.bookings = [b for b in g.bookings if k(b.booked_date or b.appointment_date)]
     g.grns = [x for x in g.grns if k(x.grn_date)]

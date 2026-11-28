@@ -36,6 +36,7 @@ CHANNELS = {
 WAREHOUSES = ["Synthetic WH North", "Synthetic WH South", "Synthetic WH East", "Synthetic WH West"]
 BUYER_DCS = [f"Synthetic Buyer DC {i}" for i in range(1, 9)]
 TRANSPORTERS = ["Synthetic Transporter A", "Synthetic Transporter B", "Synthetic Transporter C"]
+MANUFACTURERS = ["Synthetic CM 1", "Synthetic CM 2"]
 SLOTS = ["06:00-09:00", "09:00-12:00", "12:00-15:00", "15:00-18:00"]
 SKUS = [(f"SYN-SKU-{i:02d}", name, price) for i, (name, price) in enumerate([
     ("Protein wafer A, single", 45), ("Protein wafer A, 6 pack", 250), ("Protein wafer B, single", 60),
@@ -177,7 +178,18 @@ def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = 
     and reason of every loss component; they go to a SEPARATE CSV."""
     rng = random.Random(seed)
     rr = random.Random(seed + 1000)   # remark text and truth choices: separate stream keeps the order data stable
-    hdr, lines, ful, shp, apt, grn, rej, rmk, gold = ([] for _ in range(9))
+    ri = random.Random(seed + 3000)   # manufacturer -> warehouse leg: separate stream as well
+    hdr, lines, ful, shp, apt, grn, rej, rmk, gold, inb = ([] for _ in range(10))
+
+    def inbound(po_id, sku, wh, qty, need_by, stuck=False):
+        """Replenishment from the contract manufacturer for this line.
+        [ASSUMPTION: confirm the manufacturer leg with SuperYou]"""
+        sent = need_by - timedelta(days=ri.randint(2, 4))
+        expected = sent + timedelta(days=2)
+        received = None if stuck else expected + timedelta(days=ri.choice([0, 0, 0, 1]))
+        inb.append({"PO Number": po_id, "SKU": sku, "Manufacturer": ri.choice(MANUFACTURERS),
+                    "Manufacturer Dispatch Date": known(sent), "Expected Receipt Date": expected,
+                    "Received At Warehouse": known(received) if received else None, "Inbound Qty": qty, "Receiving Warehouse": wh})
     po_seq, grn_seq, shp_seq = 4500100, 880000, 61000
 
     def say(key: str, fmt: dict, misleading: str) -> str:
@@ -253,11 +265,15 @@ def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = 
                     continue
                 if outcome == "never_dispatched":
                     truth(po_id, sku, "cancelled_expired", WH_SHORT if never_key == "never_WH" else DC_NO_SLOT, "never_dispatched")
+                    if never_key == "never_WH" and ri.random() < 0.6:
+                        inbound(po_id, sku, wh, qty, po_day + timedelta(days=2), stuck=True)
                     ful.append({"PO Number": po_id, "SKU": sku, "Source Warehouse": wh, "Reserved Qty": None,
                                 "Reserved On": None, "Packed Qty": None, "Packed On": None, "Batch": None,
                                 "Batch Expiry": None, "Dispatched Qty": None, "Dispatch Date": None})
                     continue
                 res_qty = qty if outcome != "short_supplied" else int(qty * rng.choice([0.5, 0.6, 0.75, 0.8]))
+                if ri.random() < 0.35:
+                    inbound(po_id, sku, wh, res_qty, reserve)
                 batch = f"SYN-B{rng.randint(1000, 9999)}"
                 bexp = po_day + timedelta(days=rng.randint(70, 200) if outcome != "fully_rejected" else rng.randint(30, 55))
                 ful.append({"PO Number": po_id, "SKU": sku, "Source Warehouse": wh,
@@ -334,7 +350,7 @@ def generate_with_gold(seed: int = 7, clean: bool = False, hard_remarks: bool = 
     sheets = {
         "PO Header": pd.DataFrame(hdr), "PO Lines": pd.DataFrame(lines), "Fulfilment": pd.DataFrame(ful),
         "Shipments": pd.DataFrame(shp), "Appointments": pd.DataFrame(apt), "GRN": pd.DataFrame(grn),
-        "Rejections": pd.DataFrame(rej), "Remarks": pd.DataFrame(rmk),
+        "Rejections": pd.DataFrame(rej), "Remarks": pd.DataFrame(rmk), "Inbound": pd.DataFrame(inb),
     }
     if not clean:
         # Deliberate, harmless data-quality issues so the Data Quality view has

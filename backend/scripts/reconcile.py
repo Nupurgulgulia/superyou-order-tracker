@@ -74,6 +74,7 @@ def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10)
     wh = f.dropna(subset=["source_warehouse"]).drop_duplicates(["po_id", "sku"])[["po_id", "sku", "source_warehouse"]]
     l = l.merge(wh.rename(columns={"source_warehouse": "ful_wh"}), on=["po_id", "sku"], how="left")
     l["warehouse"] = l["ful_wh"].fillna(l["source_warehouse"]).fillna("Unknown")
+    l["buyer_warehouse"] = l["buyer_warehouse"].astype("string").str.strip().replace("", pd.NA).fillna("Unknown")
     l["channel"] = l["channel"].fillna("Unknown")
 
     g = _sheet(xl, mapping, "grn")
@@ -115,7 +116,7 @@ def expected_ledger(workbook: Path, as_of: str, default_validity_days: int = 10)
     l["week_appointment"] = _monday(l["appointment_date"])
     l["week_grn"] = _monday(l["grn_date"])
     l["po_line_id"] = l["po_id"] + "|" + l["sku"]
-    return l[["po_line_id", "po_id", "channel", "warehouse", "week_po", "week_appointment", "week_grn"] + MEASURES]
+    return l[["po_line_id", "po_id", "channel", "warehouse", "buyer_warehouse", "week_po", "week_appointment", "week_grn"] + MEASURES]
 
 
 def reconcile(conn: sqlite3.Connection, workbook: Path, as_of: str) -> list[str]:
@@ -137,8 +138,12 @@ def reconcile(conn: sqlite3.Connection, workbook: Path, as_of: str) -> list[str]
 
     for basis, col in B.WEEK_COL.items():
         app = B.bridge(conn, basis)
+        app_buyer_wh = B.bridge(conn, basis, warehouse_basis="buyer")
+        if not app_buyer_wh["balances"]:
+            diffs.append(f"[{basis}] app reports the bridge does not balance by buyer warehouse")
         for dim, key, rows in (("week", col, app["by_week"]), ("channel", "channel", app["by_channel"]),
-                               ("warehouse", "warehouse", app["by_warehouse"])):
+                               ("warehouse", "warehouse", app["by_warehouse"]),
+                               ("buyer warehouse", "buyer_warehouse", app_buyer_wh["by_warehouse"])):
             e = exp.groupby(key)[MEASURES].sum()
             a = {r["key"]: r for r in rows}
             if set(e.index) != set(a):
@@ -182,7 +187,7 @@ def main():
             print("  -", d)
         sys.exit(1)
     print("RECONCILIATION PASSED: app matches the independent recomputation to the paisa "
-          "(every line; every week, channel and warehouse; all three week bases).")
+          "(every line; every week, channel, SuperYou warehouse and buyer warehouse; all three week bases).")
 
 
 if __name__ == "__main__":

@@ -18,6 +18,10 @@ from datetime import date, datetime, timedelta
 from .weeks import to_ist_date
 
 # Canonical statuses (CLAUDE.md section 4). Rank breaks ties on the same date.
+# Manufacturer -> SuperYou warehouse leg [ASSUMPTION: confirm with SuperYou]
+MANUFACTURER_DISPATCHED = "Manufacturer dispatched"
+IN_TRANSIT_TO_WH = "In transit to warehouse"
+RECEIVED_AT_WH = "Received at SuperYou warehouse"
 PO_RECEIVED = "PO received"
 STOCK_RESERVED = "Stock reserved"
 PICKED_PACKED = "Picked and packed"
@@ -33,6 +37,7 @@ CANCELLED = "Cancelled"
 CLOSED = "Closed"
 
 STATUS_RANK = {
+    MANUFACTURER_DISPATCHED: -3, IN_TRANSIT_TO_WH: -2, RECEIVED_AT_WH: -1,
     PO_RECEIVED: 0, STOCK_RESERVED: 1, PICKED_PACKED: 2, DISPATCHED: 3, IN_TRANSIT: 4,
     RESCHEDULED: 5, APPOINTMENT_SET: 6, UNLOADED: 7, PART_REJECTED: 8, FULLY_REJECTED: 8,
     GRN_ISSUED: 9, CANCELLED: 10, CLOSED: 11,
@@ -40,7 +45,8 @@ STATUS_RANK = {
 ALL_STATUSES = tuple(STATUS_RANK)
 
 # Main path shown on the Order screen, in order.
-MAIN_PATH = (PO_RECEIVED, STOCK_RESERVED, PICKED_PACKED, DISPATCHED, IN_TRANSIT,
+INBOUND_PATH = (MANUFACTURER_DISPATCHED, IN_TRANSIT_TO_WH, RECEIVED_AT_WH)
+MAIN_PATH = INBOUND_PATH + (PO_RECEIVED, STOCK_RESERVED, PICKED_PACKED, DISPATCHED, IN_TRANSIT,
              APPOINTMENT_SET, UNLOADED, GRN_ISSUED, CLOSED)
 
 # Outcome labels (text, never colour alone)
@@ -103,6 +109,11 @@ class LineFacts:
     rejections: list[Rejection] = field(default_factory=list)
     src: dict = field(default_factory=dict)  # sheet/row hints per stage
     batch_expiry: date | datetime | str | None = None  # earliest batch expiry; known once packed
+    # Manufacturer -> SuperYou warehouse leg (None when served from stock)
+    inbound_dispatch_date: date | datetime | str | None = None
+    inbound_expected_date: date | datetime | str | None = None
+    inbound_received_date: date | datetime | str | None = None
+    qty_inbound: int | None = None
 
 
 @dataclass
@@ -149,6 +160,13 @@ def evaluate(f: LineFacts, as_of: date) -> LineResult:
         events.append(Event(status, when, qty, value, "Excel", sheet, row))
 
     s = f.src
+    if f.inbound_dispatch_date is not None:
+        iq = f.qty_inbound
+        ival = iq * price if iq is not None else None
+        add(MANUFACTURER_DISPATCHED, f.inbound_dispatch_date, iq, ival, *s.get("inbound", (None, None)))
+        add(IN_TRANSIT_TO_WH, f.inbound_dispatch_date, iq, ival, *s.get("inbound", (None, None)))
+    if f.inbound_received_date is not None:
+        add(RECEIVED_AT_WH, f.inbound_received_date, f.qty_inbound, (f.qty_inbound or 0) * price, *s.get("inbound", (None, None)))
     add(PO_RECEIVED, f.po_date, f.qty_ordered, f.value_ordered_paise, *s.get("po_line", (None, None)))
     if f.qty_reserved is not None:
         add(STOCK_RESERVED, f.reserved_date, f.qty_reserved, f.qty_reserved * price, *s.get("fulfilment", (None, None)))

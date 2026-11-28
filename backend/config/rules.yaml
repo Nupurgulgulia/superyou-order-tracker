@@ -7,6 +7,15 @@
 calibrated: false
 
 rules:
+  # Manufacturer -> SuperYou warehouse leg. [ASSUMPTION: confirm with SuperYou]
+  - id: inbound_late
+    enabled: true
+    label: "At risk: late"
+    severity: 3
+    description: Stock for the line is still on its way from the contract manufacturer.
+    flag_when_overdue: true           # flag once the expected receipt date has passed
+    days_before_appointment: 2        # or when the appointment is this close and stock has not arrived
+
   - id: not_dispatched_late
     enabled: true
     label: "At risk: late"

@@ -214,7 +214,26 @@ def r_validity_ending_soon(c, res, as_of, rule, ctx):
         return f"PO validity ends {_days(left)} with no GRN (threshold {n} days)"
 
 
+def r_inbound_late(c, res, as_of, rule, ctx):
+    """Stock for this line is still on its way from the contract manufacturer
+    [ASSUMPTION: confirm the manufacturer leg with SuperYou]."""
+    f = c.facts
+    if _known(f.dispatch_date, as_of) or _known(f.inbound_received_date, as_of):
+        return None
+    started = _known(f.inbound_dispatch_date, as_of)
+    expected = to_ist_date(f.inbound_expected_date)
+    if not started and expected is None:
+        return None  # no inbound leg for this line (served from stock)
+    if rule.get("flag_when_overdue", True) and expected is not None and expected < as_of:
+        return f"Not yet received from the manufacturer; expected {_days((expected - as_of).days)}"
+    n = int(rule.get("days_before_appointment", 2))
+    if res.appointment_date is not None and (res.appointment_date - as_of).days <= n:
+        where = "in transit from the manufacturer" if started else "not yet dispatched by the manufacturer"
+        return f"Stock still {where}; appointment {_days((res.appointment_date - as_of).days)} (threshold {n} days)"
+
+
 RULE_FUNCS = {
+    "inbound_late": r_inbound_late,
     "not_dispatched_late": r_not_dispatched_late,
     "short_reserved_or_packed": r_short_reserved_or_packed,
     "transit_above_usual": r_transit_above_usual,

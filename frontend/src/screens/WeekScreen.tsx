@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, Basis, Bridge, Filters, Group, Measure, Meta } from "../api";
+import { api, Basis, Bridge, Filters, Group, Measure, Meta, WarehouseBasis } from "../api";
 import { BehindPanel } from "../components/BehindPanel";
 import { BalanceCheck, CalibrationNote, MeasureDot } from "../components/ui";
 import { BASIS_LABEL, MEASURE_LABEL, pct, rupees, weekLabel } from "../format";
@@ -15,7 +15,7 @@ const HEADLINE: Record<Measure, { title: string; hint: string }> = {
 const CHART_FILL: Record<string, string> = { accepted: "var(--status-on-track)", pending: "var(--status-pending)", lost: "var(--status-lost)" };
 
 export function WeekScreen({ meta }: { meta: Meta }) {
-  const [filters, setFilters] = useState<Filters>({ basis: meta.default_basis });
+  const [filters, setFilters] = useState<Filters>({ basis: meta.default_basis, warehouse_basis: "dispatch" });
   const [bridge, setBridge] = useState<Bridge | null>(null);
   const [behind, setBehind] = useState<{ measure: Measure; filters: Filters } | null>(null);
   const [groupBy, setGroupBy] = useState<"by_week" | "by_channel" | "by_warehouse">("by_week");
@@ -51,7 +51,16 @@ export function WeekScreen({ meta }: { meta: Meta }) {
           </div>
           <Select label="Week" value={filters.week} onChange={(week) => set({ week })} options={weeks.map((w) => [w, weekLabel(w)])} all="All weeks" />
           <Select label="Channel" value={filters.channel} onChange={(channel) => set({ channel })} options={meta.channels.map((c) => [c, c])} all="All channels" />
-          <Select label="Warehouse" value={filters.warehouse} onChange={(warehouse) => set({ warehouse })} options={meta.warehouses.map((w) => [w, w])} all="All warehouses" />
+          <div role="radiogroup" aria-label="Warehouse meaning" className="flex rounded-pill border border-line bg-surface p-1">
+            {([["dispatch", "SuperYou dispatching warehouse"], ["buyer", "Buyer warehouse"]] as [WarehouseBasis, string][]).map(([v, l]) => (
+              <button key={v} role="radio" aria-checked={filters.warehouse_basis === v} onClick={() => set({ warehouse_basis: v, warehouse: undefined })}
+                className={`rounded-pill px-3 py-1 text-xs font-semibold ${filters.warehouse_basis === v ? "bg-ink text-ink-inverse" : "text-ink hover:bg-surface-alt"}`}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <Select label={filters.warehouse_basis === "buyer" ? "Buyer warehouse" : "SuperYou warehouse"} value={filters.warehouse} onChange={(warehouse) => set({ warehouse })}
+            options={(filters.warehouse_basis === "buyer" ? meta.buyer_warehouses : meta.warehouses).map((w) => [w, w])} all="All warehouses" />
         </fieldset>
       </div>
 
@@ -115,7 +124,7 @@ export function WeekScreen({ meta }: { meta: Meta }) {
                 ))}
               </div>
             </div>
-            <BridgeTable rows={bridge![groupBy]} total={t} groupBy={groupBy} onOpen={(m, key) => open(m, groupBy === "by_week" ? { week: key } : groupBy === "by_channel" ? { channel: key } : { warehouse: key })} />
+            <BridgeTable rows={bridge![groupBy]} total={t} groupBy={groupBy} whLabel={filters.warehouse_basis === "buyer" ? "Buyer warehouse" : "SuperYou warehouse"} onOpen={(m, key) => open(m, groupBy === "by_week" ? { week: key } : groupBy === "by_channel" ? { channel: key } : { warehouse: key })} />
           </section>
         </>
       )}
@@ -124,12 +133,12 @@ export function WeekScreen({ meta }: { meta: Meta }) {
   );
 }
 
-function BridgeTable({ rows, total, groupBy, onOpen }: { rows: Group[]; total: Bridge["totals"]; groupBy: string; onOpen: (m: Measure, key: string) => void }) {
+function BridgeTable({ rows, total, groupBy, whLabel, onOpen }: { rows: Group[]; total: Bridge["totals"]; groupBy: string; whLabel: string; onOpen: (m: Measure, key: string) => void }) {
   return (
     <table className="w-full min-w-[720px]">
       <thead>
         <tr>
-          <th className="th">{groupBy === "by_week" ? "Week (Mon–Sun, IST)" : groupBy === "by_channel" ? "Channel" : "Warehouse"}</th>
+          <th className="th">{groupBy === "by_week" ? "Week (Mon–Sun, IST)" : groupBy === "by_channel" ? "Channel" : whLabel}</th>
           {MEASURES.map((m) => <th key={m} className="th text-right"><span className="inline-flex items-center gap-1.5"><MeasureDot measure={m} />{MEASURE_LABEL[m]}</span></th>)}
           <th className="th text-right">Lost % of closed</th>
           <th className="th">Balances</th>

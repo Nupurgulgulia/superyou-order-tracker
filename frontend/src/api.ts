@@ -14,6 +14,7 @@ export interface Meta {
   weeks: Record<Basis, string[]>;
   dq_counts: Record<string, number>;
   buyers: string[];
+  buyer_warehouses: string[];
   read_only: boolean;
   risk_calibrated: boolean;
   taxonomy_status: string;
@@ -51,7 +52,7 @@ export interface LedgerLine extends Trace {
   appointment_date: string | null; grn_date: string | null; events: StatusEvent[];
   flags: RiskFlag[]; status_label: string; loss_components: LossComponentRow[];
 }
-export interface Stage { status: string; reached_lines: number; total_lines: number; first_date: string | null; last_date: string | null; qty: number | null; value_paise: number | null }
+export interface Stage { status: string; reached_lines: number; total_lines: number; applicable_lines: number; leg: string; first_date: string | null; last_date: string | null; qty: number | null; value_paise: number | null }
 export interface DqIssue { id: number; severity: string; check_name: string; message: string; action: string; src_file: string; src_sheet: string | null; src_row: number | null; po_id: string | null }
 export interface PoDetail {
   header: Record<string, string | number | null> & Trace;
@@ -59,6 +60,7 @@ export interface PoDetail {
   appointments: (Trace & { appointment_date: string; slot: string; booked_date: string })[];
   shipments: (Trace & { shipment_id: string; transporter: string; dispatch_ts: string; eta: string; delivered_ts: string | null })[];
   remarks: (Trace & { date: string; source: string; text: string })[];
+  inbound: (Trace & { sku: string; manufacturer: string | null; cm_dispatch_date: string | null; expected_receipt_date: string | null; received_date: string | null; qty_inbound: number | null; warehouse: string | null })[];
   totals: Record<Measure, number>; balances: boolean; outcome: string; dq_issues: DqIssue[];
   risk: { flags: RiskFlag[]; value_at_risk_paise: number; calibrated: boolean };
 }
@@ -113,7 +115,8 @@ async function get<T>(path: string, params: Record<string, string | undefined> =
   return res.json();
 }
 
-export interface Filters { basis: Basis; channel?: string; warehouse?: string; week?: string; buyer?: string }
+export type WarehouseBasis = "dispatch" | "buyer";
+export interface Filters { basis: Basis; channel?: string; warehouse?: string; week?: string; buyer?: string; warehouse_basis?: WarehouseBasis }
 
 export const api = {
   meta: () => get<Meta>("/meta"),

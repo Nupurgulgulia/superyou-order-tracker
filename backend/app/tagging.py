@@ -29,7 +29,7 @@ def org_names(conn: sqlite3.Connection) -> list[str]:
     names = set()
     for sql in ("SELECT DISTINCT buyer FROM purchase_order", "SELECT DISTINCT buyer_warehouse FROM purchase_order",
                 "SELECT DISTINCT source_warehouse FROM purchase_order", "SELECT DISTINCT transporter FROM shipment",
-                "SELECT DISTINCT source_warehouse FROM fulfilment"):
+                "SELECT DISTINCT source_warehouse FROM fulfilment", "SELECT DISTINCT manufacturer FROM inbound"):
         names |= {r[0] for r in conn.execute(sql) if r[0]}
     return sorted(names)
 

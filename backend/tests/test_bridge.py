@@ -84,7 +84,7 @@ def test_api_smoke(loaded, monkeypatch):
     assert br["balances"] is True
     po_id = client.get("/api/pos", params={"q": "SYN-PO"}).json()[0]["po_id"]
     po = client.get(f"/api/pos/{po_id}").json()
-    assert po["balances"] and po["lines"] and po["stages"][0]["status"] == "PO received"
+    assert po["balances"] and po["lines"] and "PO received" in [s["status"] for s in po["stages"]]
     assert all(l["src_row"] for l in po["lines"])
     lost = client.get("/api/bridge/pos", params={"measure": "lost"}).json()
     assert lost["total"] == client.get("/api/bridge").json()["totals"]["lost"]

@@ -57,6 +57,21 @@ tables:
       "Dispatched Qty": qty_dispatched
       "Dispatch Date": dispatch_date
 
+  # Manufacturer -> SuperYou warehouse leg. [ASSUMPTION: confirm with SuperYou]
+  # Optional: when the sheet is missing, the Order screen shows "from stock".
+  inbound:
+    sheet: "Inbound"
+    required: [po_id, sku]
+    columns:
+      "PO Number": po_id
+      "SKU": sku
+      "Manufacturer": manufacturer
+      "Manufacturer Dispatch Date": cm_dispatch_date
+      "Expected Receipt Date": expected_receipt_date
+      "Received At Warehouse": received_date
+      "Inbound Qty": qty_inbound
+      "Receiving Warehouse": warehouse
+
   shipment:
     sheet: "Shipments"
     required: [shipment_id, po_id]

@@ -19,6 +19,7 @@ SOURCE_COLUMNS = {
     "fulfilment": ["po_id", "sku", "source_warehouse", "qty_reserved", "reserved_date", "qty_packed", "packed_date",
                    "batch", "expiry", "qty_dispatched", "dispatch_date"],
     "shipment": ["shipment_id", "po_id", "transporter", "dispatch_ts", "eta", "delivered_ts"],
+    "inbound": ["po_id", "sku", "manufacturer", "cm_dispatch_date", "expected_receipt_date", "received_date", "qty_inbound", "warehouse"],
     "appointment": ["po_id", "appointment_date", "slot", "booked_date"],
     "grn": ["grn_no", "po_id", "sku", "grn_date", "qty_accepted", "value_accepted_paise", "qty_rejected", "rejection_code"],
     "rejection": ["po_id", "sku", "rejected_date", "qty_rejected", "rejection_code"],
@@ -53,6 +54,9 @@ def build_line_facts(t: dict[str, list[dict]], default_validity_days: int) -> di
     grn = defaultdict(list)
     for r in t["grn"]:
         grn[(r["po_id"], r["sku"])].append(r)
+    inb = defaultdict(list)
+    for r in t.get("inbound", []):
+        inb[(r["po_id"], r["sku"])].append(r)
     rej = defaultdict(list)
     for r in t["rejection"]:
         rej[(r["po_id"], r["sku"])].append(r)
@@ -80,6 +84,10 @@ def build_line_facts(t: dict[str, list[dict]], default_validity_days: int) -> di
             src["fulfilment"] = (fr[0]["src_sheet"], fr[0]["src_row"])
         if sr:
             src["shipment"] = (sr[0]["src_sheet"], sr[0]["src_row"])
+        ir = inb.get(key, [])
+        if ir:
+            src["inbound"] = (ir[0]["src_sheet"], ir[0]["src_row"])
+        received = [r["received_date"] for r in ir if r.get("received_date")]
         facts = LineFacts(
             qty_ordered=l["qty_ordered"], unit_price_paise=l["unit_price_paise"], value_ordered_paise=l["value_ordered_paise"],
             po_date=h.get("po_date"), validity_date=validity, cancelled_date=h.get("cancelled_date"),
@@ -96,6 +104,11 @@ def build_line_facts(t: dict[str, list[dict]], default_validity_days: int) -> di
                         for r in rej.get(key, []) if r.get("rejected_date")],
             src=src,
             batch_expiry=first_date(fr, "expiry"),
+            inbound_dispatch_date=first_date(ir, "cm_dispatch_date"),
+            inbound_expected_date=first_date(ir, "expected_receipt_date"),
+            # received only when every inbound row for the line has arrived
+            inbound_received_date=(max(received) if ir and len(received) == len(ir) else None),
+            qty_inbound=total(ir, "qty_inbound"),
         )
         warehouse = next((r["source_warehouse"] for r in fr if r.get("source_warehouse")), None) or h.get("source_warehouse") or "Unknown"
         out[l["po_line_id"]] = (l, h, facts, warehouse)
@@ -112,12 +125,19 @@ def load_tables(conn: sqlite3.Connection) -> dict[str, list[dict]]:
     return out
 
 
-def load_workbook(path: Path | str, conn: sqlite3.Connection | None = None, as_of: str | date | None = None) -> dict:
+def load_workbook(path: Path | str, conn: sqlite3.Connection | None = None, as_of: str | date | None = None,
+                  warehouse_source=None) -> dict:
     """Full load: read, validate, store sources, build ledger. Replaces any
-    previously loaded dataset (synthetic and real data are never mixed)."""
+    previously loaded dataset (synthetic and real data are never mixed).
+
+    warehouse_source: optional read-only WarehouseSource (app/warehouse_source.py)
+    whose fulfilment, shipment and inbound rows replace the workbook's. They go
+    through the same validation; the ledger logic is unchanged."""
     conn = conn or db.connect()
     db.migrate(conn)
     wb = read_workbook(path)
+    if warehouse_source is not None:
+        wb.tables.update(warehouse_source.read_tables())
     tables = validate(wb)
     as_of_d = resolve_as_of(wb, as_of)
     settings = config.settings()

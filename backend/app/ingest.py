@@ -293,6 +293,11 @@ def validate(wb: ParsedWorkbook) -> dict[str, list[dict]]:
                 I.append(Issue(WARNING, "missing_date", f"{q} given without {d}.", "Stage shown without a date.", po_id=r["po_id"], **at(r)))
     out["fulfilment"] = ful
 
+    inb = stage_rows("inbound", ("qty_inbound",), ("cm_dispatch_date", "expected_receipt_date", "received_date"))
+    for r in inb:
+        r["manufacturer"], r["warehouse"] = text(r.get("manufacturer")), text(r.get("warehouse"))
+    out["inbound"] = inb
+
     shp = stage_rows("shipment", (), ("dispatch_ts", "eta", "delivered_ts"), key_sku=False)
     for r in shp:
         r["shipment_id"], r["transporter"] = text(r.get("shipment_id")), text(r.get("transporter"))
